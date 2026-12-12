@@ -40,7 +40,7 @@ func TestNotebookStartupNoticeDoesNotRunIntoWriting(t *testing.T) {
 	before := app.nb.viewport.Height
 	app.nb.theme.SetStatus("", 0)
 	app.nb.View()
-	if app.nb.viewport.Height != before || app.nb.contents[date] != original {
+	if app.nb.viewport.Height != before || app.nb.days.Plaintext(date) != original {
 		t.Fatal("notice changed the document budget or stored text")
 	}
 }

@@ -185,8 +185,8 @@ func TestTerminalOutputNotebookAndSharedViews(t *testing.T) {
 				n := newNotebookAt([]string{date}, date)
 				defer n.Close()
 				n.SetThemePref(ThemePrefDark)
-				n.SetContents(map[string]string{date: source})
-				n.sharedContents = map[string]string{date: source}
+				n.seedPlaintext(map[string]string{date: source})
+				n.seedShared(date, source)
 				for _, size := range []tea.WindowSizeMsg{{Width: 100, Height: 30}, {Width: 48, Height: 15}, {Width: 17, Height: 5}, {Width: 1, Height: 1}, {}} {
 					n.Update(size)
 					assertRenderedTerminalOutput(t, n.View())
@@ -207,7 +207,7 @@ func TestTerminalOutputNotebookAndSharedViews(t *testing.T) {
 					}
 					n.closeShared()
 				}
-				if n.contents[date] != source || n.sharedContents[date] != source {
+				if n.days.Plaintext(date) != source || n.sharedText(date) != source {
 					t.Fatal("display projection changed source bytes")
 				}
 			})
@@ -219,10 +219,9 @@ func TestTerminalOutputLockedCalendarPublicAnnotations(t *testing.T) {
 	const date = "2026-02-14"
 	for i, source := range terminalAttackSamples {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
-			cal := NewCalendar([]string{date})
+			app := testViewerAt([]string{date}, ModeCalendar, date)
+			cal, n := app.Views()
 			cal.SetCursor(date)
-			n := newNotebookAt([]string{date}, date)
-			app := NewApp(cal, n, ModeCalendar)
 			defer app.Close()
 			app.SetPrivacy(PrivacyHooks{
 				Inspect: func(string) (PublicPage, error) {
@@ -262,7 +261,7 @@ func TestTerminalOutputLockedCalendarPublicAnnotations(t *testing.T) {
 					}
 				}
 			}
-			if cal.contents[date] != source || cal.previews[date] != extractPreview(source) {
+			if cal.days.Preview(date) != source || extractPreview(cal.days.Preview(date)) != extractPreview(source) {
 				t.Fatal("calendar display changed public source bytes")
 			}
 		})

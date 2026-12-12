@@ -1,7 +1,10 @@
 package tui
 
 import (
+	"time"
+
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/pders01/sp/internal/notebook"
 	"github.com/pders01/sp/internal/scratchpad"
 )
 
@@ -24,6 +27,7 @@ const (
 // just internal mode flips — no nested tea programs, no terminal
 // re-init flicker between views.
 type App struct {
+	days             *notebook.Index
 	cal              *Calendar
 	nb               *Notebook
 	mode             AppMode
@@ -43,11 +47,16 @@ type App struct {
 	forgetRecovery   func(date, path string) error
 }
 
-// NewApp builds the router around an already-configured calendar and
-// notebook. canPop is true only when starting in ModeCalendar — the
-// notebook needs the calendar behind it to back-nav into.
-func NewApp(cal *Calendar, nb *Notebook, mode AppMode) *App {
+// NewApp gives both views the same saved-day index. Only the reader owns
+// navigation through unsaved dates and the selected decrypted document.
+func NewApp(days *notebook.Index, mode AppMode) *App {
+	return newAppAt(days, mode, time.Now().Format(time.DateOnly))
+}
+
+func newAppAt(days *notebook.Index, mode AppMode, today string) *App {
+	cal, nb := newCalendar(days), newNotebook(days, today)
 	app := &App{
+		days:             days,
 		cal:              cal,
 		nb:               nb,
 		mode:             mode,
@@ -68,62 +77,35 @@ func NewApp(cal *Calendar, nb *Notebook, mode AppMode) *App {
 	return app
 }
 
-// noteChanged projects a persisted snapshot through every editing path. Private
-// text must never enter the calendar or the notebook's shared content caches.
+// Views exposes the configured models for terminal wiring and selection.
+func (a *App) Views() (*Calendar, *Notebook) { return a.cal, a.nb }
+
+// noteChanged is called only after publication, including uncertain durability.
 func (a *App) noteChanged(date, content string) {
-	if a.privacy != nil {
-		a.nb.AddPage(date)
-		a.cal.hasData[date] = true
-		a.cal.privateDates[date] = true
-		a.refreshPublicPage(date)
-		if a.mode == ModeNotebook && a.nb.GetCurrentPage() == date {
-			a.refreshPrivatePage()
-		}
+	if a.privacy == nil {
+		a.nb.SetPageContent(date, content)
 		return
 	}
-	a.nb.SetPageContent(date, content)
-	preview := content
-	if preview == "" {
-		preview = a.nb.sharedContents[date]
+	a.nb.AddPage(date)
+	a.days.Published(date)
+	a.refreshPublicPage(date)
+	if a.mode == ModeNotebook && a.nb.GetCurrentPage() == date {
+		a.refreshPrivatePage()
 	}
-	a.cal.MarkDate(date, preview)
 }
 
-// noteLoaded refreshes an existing plaintext snapshot without manufacturing an
-// entry when an editor merely opens a new, empty date.
+// A shared-only date already has a record, but loading an empty editor on it
+// does not publish an empty personal note.
 func (a *App) noteLoaded(date, content string) {
-	if a.privacy == nil && (a.cal.HasData(date) || content != "") {
-		a.noteChanged(date, content)
+	if a.privacy == nil && (a.days.Day(date).HasPrivate || content != "") {
+		a.nb.SetPageContent(date, content)
 	}
-}
-
-// SetSharedContents projects shared contributions alongside legacy private
-// writing without changing the text handed to the external editor.
-func (a *App) SetSharedContents(contents map[string]string) {
-	a.nb.sharedContents = make(map[string]string, len(contents))
-	for date, content := range contents {
-		a.nb.sharedContents[date] = content
-		if a.cal.contents[date] == "" && content != "" {
-			a.cal.MarkDate(date, content)
-		}
-	}
-	a.nb.updateViewportContent()
 }
 
 // SetSharedInspector lets plaintext viewers refresh public updates without
 // opening the personal note. Privacy mode installs its own inspector.
 func (a *App) SetSharedInspector(inspect func(string) (PublicPage, error)) {
 	a.nb.inspectShared = inspect
-}
-
-// SetPersonalPresence supplies public presence metadata for plaintext pages.
-// A saved empty note is not an absent note or a shared-only day.
-func (a *App) SetPersonalPresence(dates map[string]bool) {
-	a.nb.personalDates = make(map[string]bool, len(dates))
-	for date, present := range dates {
-		a.nb.personalDates[date] = present
-	}
-	a.nb.updateViewportContent()
 }
 
 // Init starts the one application-wide appearance subscription. Both views

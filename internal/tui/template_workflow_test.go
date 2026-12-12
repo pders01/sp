@@ -83,7 +83,7 @@ func TestTemplateWorkflowSaveNowSelectionAndHistory(t *testing.T) {
 	app.Update(tea.KeyMsg{Type: tea.KeyEsc}) // Close help, not the chooser.
 	cmd := templateWorkflowStart(t, app)
 	app.Update(cmd())
-	if calls != 1 || !app.templateApplied(date, "one") || app.cal.contents[date] != "another copy" || app.nb.contents[date] != "another copy" {
+	if calls != 1 || !app.templateApplied(date, "one") || app.cal.days.Preview(date) != "another copy" || app.nb.days.Plaintext(date) != "another copy" {
 		t.Fatal("append-again outcome did not propagate")
 	}
 }
@@ -114,7 +114,7 @@ func TestTemplateWorkflowFailuresRetainActionableRetryContext(t *testing.T) {
 				if next != nil || app.templateChooser != chooser || chooser.applying || chooser.cancel != nil || chooser.keyHelp != nil || chooser.cursor != 1 || !chooser.selected["two"] {
 					t.Fatal("failure discarded retry context or hid its outcome")
 				}
-				if app.templateApplied(date, "two") || app.cal.contents[date] == "unpublished text" || app.nb.contents[date] == "unpublished text" {
+				if app.templateApplied(date, "two") || app.cal.days.Preview(date) == "unpublished text" || app.nb.days.Plaintext(date) == "unpublished text" {
 					t.Fatal("unpublished failure mutated saved state")
 				}
 				status := templateWorkflowStatus(app)
@@ -140,7 +140,7 @@ func TestTemplateWorkflowFailuresRetainActionableRetryContext(t *testing.T) {
 				app.Update(tea.KeyMsg{Type: tea.KeyEsc})
 				cmd = templateWorkflowStart(t, app)
 				app.Update(cmd())
-				if calls != 2 || app.templateChooser != nil || app.cal.contents[date] != "persisted retry" || app.nb.contents[date] != "persisted retry" {
+				if calls != 2 || app.templateChooser != nil || app.cal.days.Preview(date) != "persisted retry" || app.nb.days.Plaintext(date) != "persisted retry" {
 					t.Fatal("retry did not publish through both views")
 				}
 			})
@@ -247,14 +247,8 @@ func TestTemplateWorkflowPublishedCancellationAndWarnings(t *testing.T) {
 							t.Fatal("successful cancellation outcome did not return to the surrounding app")
 						}
 						if private {
-							for _, cache := range []map[string]string{app.cal.contents, app.cal.previews, app.nb.contents, app.nb.sharedContents} {
-								for _, text := range cache {
-									if strings.Contains(text, content) {
-										t.Fatal("private template entered a shared/calendar cache")
-									}
-								}
-							}
-						} else if app.cal.contents[date] != content || app.nb.contents[date] != content {
+							assertIndexExcludes(t, app, content)
+						} else if app.cal.days.Preview(date) != content || app.nb.days.Plaintext(date) != content {
 							t.Fatal("published plaintext was not projected to both views")
 						}
 					})
@@ -289,7 +283,7 @@ func TestTemplateWorkflowEditorCancellationDoesNotUndoSavedInsertion(t *testing.
 	if app.privacy.editor != nil || persisted != content || saves != 0 || !app.templateApplied(date, "one") {
 		t.Fatal("editor cancellation rolled back or rewrote the insertion")
 	}
-	if strings.Contains(app.nb.contents[date], content) || strings.Contains(app.cal.contents[date], content) {
+	if strings.Contains(app.nb.days.Plaintext(date), content) || strings.Contains(app.cal.days.Preview(date), content) {
 		t.Fatal("private insertion leaked on editor cancellation")
 	}
 }
@@ -324,14 +318,14 @@ func TestTemplateWorkflowStaleResultsCannotMutateNewChooserOrRetry(t *testing.T)
 			old.result = TemplateApplyResult{Content: "STALE", Applied: []string{"two"}, Published: true}
 			app.Update(old)
 			app.Update(templateAppliedMsg{date: chooser.date, result: old.result}) // Legacy, unidentifiable result.
-			if app.templateChooser != chooser || !chooser.applying || chooser.attempt != attempt || app.templateApplied(chooser.date, "two") || app.cal.contents[chooser.date] == "STALE" {
+			if app.templateChooser != chooser || !chooser.applying || chooser.attempt != attempt || app.templateApplied(chooser.date, "two") || app.cal.days.Preview(chooser.date) == "STALE" {
 				t.Fatal("stale completion mutated a newer chooser or its saved state")
 			}
 			current := cmd()
 			app.Update(current)
 			app.Update(old)
 			app.Update(current) // Completed attempts cannot be replayed either.
-			if app.templateChooser != nil || app.cal.contents[chooser.date] != "current result" || app.nb.contents[chooser.date] != "current result" || app.templateApplied(chooser.date, "two") {
+			if app.templateChooser != nil || app.cal.days.Preview(chooser.date) != "current result" || app.nb.days.Plaintext(chooser.date) != "current result" || app.templateApplied(chooser.date, "two") {
 				t.Fatal("late completion mutated state after the current chooser closed")
 			}
 		})
@@ -360,13 +354,7 @@ func TestTemplateWorkflowPrivateLoadFailureNeverFallsBackToPlaintext(t *testing.
 			if app.privacy.editor != nil || app.cal.editor != nil || app.nb.editor != nil || app.cal.loader != nil || app.nb.loader != nil {
 				t.Fatal("a plaintext editing path remained available")
 			}
-			for _, cache := range []map[string]string{app.cal.contents, app.cal.previews, app.nb.contents, app.nb.sharedContents} {
-				for _, text := range cache {
-					if strings.Contains(text, content) {
-						t.Fatal("private load failure leaked template text into shared caches")
-					}
-				}
-			}
+			assertIndexExcludes(t, app, content)
 		})
 	}
 }
@@ -438,7 +426,7 @@ func TestTemplateWorkflowLegacyStandaloneResultRemainsSupported(t *testing.T) {
 	t.Cleanup(app.Close)
 	date := app.cal.CursorDate()
 	app.finishTemplateApply(templateAppliedMsg{date: date, result: TemplateApplyResult{Content: "legacy", Applied: []string{"one"}}})
-	if app.cal.contents[date] != "legacy" || app.nb.contents[date] != "legacy" || !app.templateApplied(date, "one") {
+	if app.cal.days.Preview(date) != "legacy" || app.nb.days.Plaintext(date) != "legacy" || !app.templateApplied(date, "one") {
 		t.Fatal("untagged standalone result lost backwards compatibility")
 	}
 }

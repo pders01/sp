@@ -19,7 +19,7 @@ func TestNotebookLoadsCurrentContentBeforeEditing(t *testing.T) {
 	const date = "2024-01-01"
 	nb := NewNotebook([]string{date})
 	defer nb.Close()
-	nb.SetContents(map[string]string{date: "stale preview"})
+	nb.seedPlaintext(map[string]string{date: "stale preview"})
 	loaded := false
 	nb.SetEditor(&editor.Editor{}, func(_, _, _ string) error { return nil }, func(gotDate string) (string, error) {
 		loaded = true
@@ -31,7 +31,7 @@ func TestNotebookLoadsCurrentContentBeforeEditing(t *testing.T) {
 	if cmd := nb.startEdit(date); cmd == nil {
 		t.Fatal("expected a prepared editor command")
 	}
-	if !loaded || nb.contents[date] != "latest on disk" {
+	if !loaded || nb.days.Plaintext(date) != "latest on disk" {
 		t.Error("editor did not refresh its baseline from disk")
 	}
 }
@@ -45,7 +45,7 @@ func TestNotebookFinishEditUsesOriginalSnapshot(t *testing.T) {
 	nb := NewNotebook([]string{date})
 	defer nb.Close()
 	// A model cache change must not replace the snapshot from editor startup.
-	nb.SetContents(map[string]string{date: "edited"})
+	nb.seedPlaintext(map[string]string{date: "edited"})
 	calls := 0
 	nb.save = func(gotDate, original, content string) error {
 		calls++
@@ -73,7 +73,7 @@ func TestCalendarConflictRetainsBuffer(t *testing.T) {
 	}
 	cal := NewCalendar([]string{date})
 	defer cal.Close()
-	cal.SetContents(map[string]string{date: "original"})
+	cal.seedPlaintext(map[string]string{date: "original"})
 	cal.save = func(gotDate, original, content string) error {
 		if gotDate != date || original != "original" || content != "edited" {
 			t.Errorf("save(%q, %q, %q)", gotDate, original, content)
@@ -87,7 +87,7 @@ func TestCalendarConflictRetainsBuffer(t *testing.T) {
 	if err != nil || string(data) != "edited" {
 		t.Errorf("recovery buffer = %q, %v", data, err)
 	}
-	if cal.contents[date] != "original" {
+	if cal.days.Preview(date) != "original" {
 		t.Error("conflict updated the saved-content cache")
 	}
 	if cmd != nil || !strings.Contains(cal.theme.StatusText(), path) {

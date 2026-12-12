@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -17,7 +18,7 @@ func TestCalendarDesignPreviewPrioritizesProseBeforeGrowingCells(t *testing.T) {
 	for _, size := range []tea.WindowSizeMsg{{Width: 100, Height: 30}, {Width: 80, Height: 24}} {
 		cal := NewCalendar([]string{"2026-10-31"})
 		cal.SetCursor("2026-10-31")
-		cal.SetContents(map[string]string{"2026-10-31": "# A note title\n\nA useful paragraph, not just its heading.\n\n## More\n\nDetails follow.\n"})
+		cal.seedPlaintext(map[string]string{"2026-10-31": "# A note title\n\nA useful paragraph, not just its heading.\n\n## More\n\nDetails follow.\n"})
 		cal.Update(size)
 		if !strings.Contains(ansi.Strip(cal.View()), "A useful paragraph") {
 			t.Fatalf("%dx%d excerpt spent its budget on headings/empty cells", size.Width, size.Height)
@@ -71,7 +72,7 @@ func TestCalendarDesignBrandedPreviewAndWarmSelection(t *testing.T) {
 			defer cal.Close()
 			cal.SetThemePref(theme)
 			cal.SetCursor("2020-08-31")
-			cal.SetContents(map[string]string{"2020-08-31": "# Public heading\n\nUseful public sentence."})
+			cal.seedPlaintext(map[string]string{"2020-08-31": "# Public heading\n\nUseful public sentence."})
 			p := cal.theme.Palette()
 			preview := cal.renderDocumentPreview(80, 8)
 			if !strings.Contains(preview, p.Header.Render("Preview · 2020-08-31 · Monday")) {
@@ -79,7 +80,7 @@ func TestCalendarDesignBrandedPreviewAndWarmSelection(t *testing.T) {
 			}
 			// The shared renderer owns Markdown safety, width and the two-cell
 			// inset. Compare its visible excerpt, not standard Glamour styles.
-			document := renderDocument(cal.contents["2020-08-31"], cal.theme.Style(), 80)
+			document := renderDocument(cal.days.Preview("2020-08-31"), cal.theme.Style(), 80)
 			for _, line := range strings.Split(document, "\n") {
 				if strings.TrimSpace(ansi.Strip(line)) != "" && !strings.Contains(preview, line) {
 					t.Fatalf("preview does not use branded Markdown: %q", line)
@@ -124,7 +125,7 @@ func TestCalendarDesignChromeAndResizeMatrix(t *testing.T) {
 					defer cal.Close()
 					cal.SetThemePref(theme)
 					cal.SetCursor(date)
-					cal.SetContents(map[string]string{date: "Public title\nUseful public sentence."})
+					cal.seedPlaintext(map[string]string{date: "Public title\nUseful public sentence."})
 					cal.privacyEnabled, cal.templatesAvailable, cal.dateJumpAvailable = true, true, true
 					cal.canRelock = true
 					cal.privacyState = func() string { return "unlocked" }
@@ -192,7 +193,7 @@ func TestCalendarDesignCompactProjectionLabelsAndFullErrorHelp(t *testing.T) {
 	cal.SetCursor("2026-07-01") // A long weekday must not crowd out “shared”.
 	cal.privacyEnabled = true
 	cal.privacyState = func() string { return "locked" }
-	cal.SetContents(map[string]string{"2026-07-01": "Public excerpt."})
+	cal.seedPlaintext(map[string]string{"2026-07-01": "Public excerpt."})
 	preview := ansi.Strip(cal.renderDocumentPreview(42, 6))
 	if !strings.Contains(preview, "Preview · 2026-07-01 · shared") || strings.Contains(preview, "Wednesday") {
 		t.Fatalf("compact preview lost its projection label: %q", preview)
@@ -202,7 +203,7 @@ func TestCalendarDesignCompactProjectionLabelsAndFullErrorHelp(t *testing.T) {
 		t.Fatal("unlock removed from the footer is no longer available in help")
 	}
 	cal.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	cal.loadErrors["2026-07-01"] = strings.Repeat("synthetic failure ", 30) + "ERROR_END"
+	cal.days.Inspect("2026-07-01", PublicPage{}, errors.New(strings.Repeat("synthetic failure ", 30)+"ERROR_END"))
 	cal.Update(tea.KeyMsg{Type: tea.KeyF1})
 	if !strings.Contains(cal.keyHelp.content, "ERROR_END") || strings.Contains(cal.keyHelp.content, "Public excerpt.") {
 		t.Fatal("focused error details were clipped or replaced by a stale excerpt")
@@ -211,9 +212,9 @@ func TestCalendarDesignCompactProjectionLabelsAndFullErrorHelp(t *testing.T) {
 
 func TestCalendarDesignUnlockedHistoryNeverLoadsPrivatePreviews(t *testing.T) {
 	dates := []string{"2020-08-01", "2020-08-31", "2020-09-01"}
-	cal := NewCalendar(dates)
+	app := testViewer(dates, ModeCalendar)
+	cal := app.cal
 	cal.SetCursor("2020-08-31")
-	app := NewApp(cal, NewNotebook(dates), ModeCalendar)
 	defer app.Close()
 	loads := 0
 	app.SetPrivacy(PrivacyHooks{
@@ -253,7 +254,7 @@ func TestCalendarDesignUnlockedHistoryNeverLoadsPrivatePreviews(t *testing.T) {
 		t.Fatal("F1 does not explain the calendar's public-only preview policy")
 	}
 	for _, date := range dates {
-		if cal.contents[date] != "" || cal.previews[date] != "" {
+		if cal.days.Preview(date) != "" || extractPreview(cal.days.Preview(date)) != "" {
 			t.Fatal("rendering/navigation populated private preview caches")
 		}
 	}

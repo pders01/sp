@@ -109,13 +109,7 @@ func TestNotebookMarkdownCannotConsumeSharedProvenanceBoundary(t *testing.T) {
 	if strings.Contains(app.nb.viewport.View(), "\x1b[2J") {
 		t.Fatal("note controls could erase UI labels")
 	}
-	for _, cache := range []map[string]string{app.nb.contents, app.cal.contents, app.cal.previews} {
-		for _, text := range cache {
-			if strings.Contains(text, "PRIVATE_CANARY") {
-				t.Fatal("rendering polluted public caches")
-			}
-		}
-	}
+	assertIndexExcludes(t, app, "PRIVATE_CANARY")
 	app.Update(privacyKey("e"))
 	if app.privacy.editor.input.Value() != private {
 		t.Fatal("UI labels or rendering mutations reached the private editor")

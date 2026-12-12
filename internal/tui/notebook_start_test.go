@@ -26,8 +26,8 @@ func TestNotebookStartupFallbacksAreExplicitAndDoNotInsertToday(t *testing.T) {
 		{[]string{"2026-03-01", "2026-02-15"}, "2026-02-15", "nearest future"},
 		{[]string{"2026-02-14", "2026-03-01"}, "2026-02-14", ""},
 	} {
-		n := newNotebookAt(tc.pages, "2026-02-14")
-		app := NewApp(NewCalendar(tc.pages), n, ModeNotebook)
+		app := testViewerAt(tc.pages, ModeNotebook, "2026-02-14")
+		n := app.nb
 		if n.GetCurrentPage() != tc.want || len(n.pages) != len(tc.pages) || !strings.Contains(n.theme.StatusText(), tc.status) {
 			t.Fatalf("startup selected %s, status %q", n.GetCurrentPage(), n.theme.StatusText())
 		}
@@ -58,11 +58,11 @@ func TestNotebookEmptyPrivateCreationResumesAfterUnlockWithoutPhantomSave(t *tes
 			app.Update(privacyKey("synthetic"))
 			app.Update(tea.KeyMsg{Type: tea.KeyEnter})
 		}
-		if app.privacy.editor == nil || app.nb.GetCurrentPage() != app.nb.today || len(app.cal.hasData) != 0 || saves != 0 {
+		if app.privacy.editor == nil || app.nb.GetCurrentPage() != app.nb.today || len(app.days.Dates()) != 0 || saves != 0 {
 			t.Fatal("creation failed or manufactured a saved note")
 		}
 		app.Update(tea.KeyMsg{Type: tea.KeyEsc})
-		if app.privacy.editor != nil || len(app.cal.hasData) != 0 || saves != 0 || !strings.Contains(app.View(), "No personal note for this day") {
+		if app.privacy.editor != nil || len(app.days.Dates()) != 0 || saves != 0 || !strings.Contains(app.View(), "No personal note for this day") {
 			t.Fatal("unchanged cancellation persisted a note or hid absence")
 		}
 	}
@@ -83,14 +83,14 @@ func TestNotebookEmptyViewIsBoundedAndClosingDoesNotCreate(t *testing.T) {
 		assertFrameFits(t, app.View(), size)
 	}
 	app.Update(privacyKey("q"))
-	if len(app.nb.pages) != 0 || len(app.cal.hasData) != 0 {
+	if len(app.nb.pages) != 0 || len(app.days.Dates()) != 0 {
 		t.Fatal("closing the empty notebook created a note")
 	}
 }
 
 func TestNotebookEmptyStateOffersCreationWithoutSavingOnOpen(t *testing.T) {
 	app := workflowApp(t, ModeNotebook, nil)
-	if app.nb.GetCurrentPage() != "" || len(app.cal.hasData) != 0 {
+	if app.nb.GetCurrentPage() != "" || len(app.days.Dates()) != 0 {
 		t.Fatal("opening empty notebook created an entry")
 	}
 	if !strings.Contains(app.View(), "create today") {
@@ -100,7 +100,7 @@ func TestNotebookEmptyStateOffersCreationWithoutSavingOnOpen(t *testing.T) {
 	if app.nb.GetSelectedDate() != time.Now().Format(time.DateOnly) || !app.IsQuitting() {
 		t.Fatal("unwired creation did not select today for the editor orchestrator")
 	}
-	if len(app.cal.hasData) != 0 {
+	if len(app.days.Dates()) != 0 {
 		t.Fatal("creation intent was represented as a saved entry")
 	}
 }

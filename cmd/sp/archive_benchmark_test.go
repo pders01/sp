@@ -37,22 +37,25 @@ func BenchmarkArchive(b *testing.B) {
 				b.Run("LoadAll", func(b *testing.B) {
 					b.ReportAllocs()
 					for b.Loop() {
-						if dates, _, _, err := loadAll(mgr); err != nil || len(dates) != days {
-							b.Fatalf("loaded %d of %d days: %v", len(dates), days, err)
+						daysIndex, _, err := loadAll(mgr)
+						if err != nil {
+							b.Fatal(err)
+						}
+						if got := len(daysIndex.Dates()); got != days {
+							b.Fatalf("loaded %d of %d days", got, days)
 						}
 					}
 				})
 				b.Run("CalendarStep", func(b *testing.B) {
-					dates, contents, _, err := loadAll(mgr)
+					index, _, err := loadAll(mgr)
 					if err != nil {
 						b.Fatal(err)
 					}
-					cal, nb := tui.NewCalendar(dates), tui.NewNotebook(dates)
-					cal.SetThemePref(tui.ThemePrefDark)
-					cal.SetContents(contents)
-					nb.SetContents(contents)
-					app := tui.NewApp(cal, nb, tui.ModeCalendar)
+					app := tui.NewApp(index, tui.ModeCalendar)
 					defer app.Close()
+					cal, nb := app.Views()
+					cal.SetThemePref(tui.ThemePrefDark)
+					nb.SetThemePref(tui.ThemePrefDark)
 					if locked {
 						app.SetPrivacy(makePrivacyHooks(mgr))
 					} else {
@@ -61,7 +64,7 @@ func BenchmarkArchive(b *testing.B) {
 					// Use two known, populated dates, independent of today's date.
 					pair := [...]string{"2000-01-15", "2000-01-16"}
 					for _, date := range pair {
-						if contents[date] == "" || strings.HasPrefix(contents[date], "Error loading:") {
+						if index.Preview(date) == "" {
 							b.Fatalf("missing calendar preview on %s", date)
 						}
 					}

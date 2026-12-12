@@ -22,7 +22,7 @@ func TestNewNotebook(t *testing.T) {
 	assert.Equal(t, 80, notebook.width)
 	assert.Equal(t, 24, notebook.height)
 	assert.False(t, notebook.quitting)
-	assert.NotNil(t, notebook.contents)
+	assert.NotNil(t, notebook.days)
 }
 
 func TestNotebook_Init(t *testing.T) {
@@ -41,7 +41,7 @@ func TestNotebook_Update_WindowSize(t *testing.T) {
 		"2024-01-15": "# Test Content",
 		"2024-01-16": "# Another Test",
 	}
-	notebook.SetContents(contents)
+	notebook.seedPlaintext(contents)
 
 	// Test window size update
 	msg := tea.WindowSizeMsg{Width: 100, Height: 30}
@@ -254,7 +254,7 @@ func TestNotebook_View_WithContent(t *testing.T) {
 		"2024-01-15": "# Test Content\n\nThis is a test.",
 		"2024-01-16": "# Another Test\n\nMore content here.",
 	}
-	notebook.SetContents(contents)
+	notebook.seedPlaintext(contents)
 
 	view := notebook.View()
 
@@ -269,7 +269,7 @@ func TestNotebook_View_WithContent(t *testing.T) {
 	assert.Contains(t, view, "2024-01-16")
 }
 
-func TestNotebook_SetContents(t *testing.T) {
+func TestNotebookReadsPlaintextFromIndex(t *testing.T) {
 	notebook := NewNotebook([]string{"2024-01-15"})
 	notebook.width = 100
 	notebook.height = 30
@@ -277,9 +277,9 @@ func TestNotebook_SetContents(t *testing.T) {
 	contents := map[string]string{
 		"2024-01-15": "# Test Content",
 	}
-	notebook.SetContents(contents)
+	notebook.seedPlaintext(contents)
 
-	assert.Equal(t, contents, notebook.contents)
+	assert.Equal(t, contents["2024-01-15"], notebook.days.Plaintext("2024-01-15"))
 }
 
 func TestNotebook_GetCurrentPage(t *testing.T) {
@@ -370,7 +370,7 @@ func TestNotebook_UpdateViewportContent(t *testing.T) {
 	contents := map[string]string{
 		"2024-01-15": "# Test Content\n\nThis is a test.",
 	}
-	notebook.SetContents(contents)
+	notebook.seedPlaintext(contents)
 
 	// The viewport content should be updated with rendered markdown
 	// We can't easily test the exact content due to glamour rendering,
@@ -416,7 +416,7 @@ func TestNotebook_FooterScrolling(t *testing.T) {
 	for _, page := range pages {
 		contents[page] = "# Content for " + page
 	}
-	notebook.SetContents(contents)
+	notebook.seedPlaintext(contents)
 
 	// Test navigation through pages
 	for i := 0; i < len(pages); i++ {

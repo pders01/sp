@@ -19,7 +19,7 @@ func TestSharedTerminalUnlockRejectsWithoutAuthenticatingPrefix(t *testing.T) {
 	} {
 		for _, standalone := range []bool{false, true} {
 			calls := 0
-			a := NewApp(NewCalendar(nil), NewNotebook(nil), ModeNotebook)
+			a := testViewer(nil, ModeNotebook)
 			a.SetPrivacy(PrivacyHooks{Unlock: func([]byte) error { calls++; return nil }})
 			a.startUnlock()
 			var target tea.Model = a
@@ -56,7 +56,7 @@ func TestSharedTerminalUnlockLabelsRejectedPastes(t *testing.T) {
 func TestSharedTerminalUnlockPreservesUTF8(t *testing.T) {
 	for _, standalone := range []bool{false, true} {
 		var got string
-		a := NewApp(NewCalendar(nil), NewNotebook(nil), ModeNotebook)
+		a := testViewer(nil, ModeNotebook)
 		t.Cleanup(a.Close)
 		a.SetPrivacy(PrivacyHooks{Unlock: func(secret []byte) error { got = string(secret); return errors.New("synthetic mismatch") }})
 		a.startUnlock()
@@ -82,7 +82,7 @@ func TestSharedTerminalMalformedUTF8AllSplits(t *testing.T) {
 		raw := "prefix" + invalid + "\r\r\x07"
 		for split := 1; split < len(raw); split++ {
 			calls := 0
-			a := NewApp(NewCalendar(nil), NewNotebook(nil), ModeNotebook)
+			a := testViewer(nil, ModeNotebook)
 			a.SetPrivacy(PrivacyHooks{Unlock: func([]byte) error { calls++; return nil }})
 			a.startUnlock()
 			runTerminalReader(t, a, io.MultiReader(strings.NewReader(raw[:split]), strings.NewReader(raw[split:])), false)

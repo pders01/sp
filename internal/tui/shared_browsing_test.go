@@ -188,10 +188,10 @@ func TestSharedRefreshAfterFirstExternalAppend(t *testing.T) {
 			app.Update(tea.KeyMsg{Type: tea.KeyLeft})
 			if private {
 				assertPublicCaches(t, app)
-				if app.cal.contents[date] != "SECOND_APPEND" {
+				if app.cal.days.Preview(date) != "SECOND_APPEND" {
 					t.Fatal("calendar selection kept the stale shared preview")
 				}
-			} else if app.cal.contents[date] != "PRIVATE_NOTE" || app.nb.contents[date] != "PRIVATE_NOTE" {
+			} else if app.cal.days.Preview(date) != "PRIVATE_NOTE" || app.nb.days.Plaintext(date) != "PRIVATE_NOTE" {
 				t.Fatal("public refresh replaced a plaintext personal note")
 			}
 			store.shared[date] = "THIRD_APPEND"
@@ -212,7 +212,7 @@ func TestSharedBrowsingWithoutInspectorUsesOnlyPublicCaches(t *testing.T) {
 		loads++
 		return PrivatePage{Shared: "PUBLIC_CURRENT", Private: "PRIVATE_CANARY"}, nil
 	}})
-	app.nb.contents["2024-01-14"] = "PUBLIC_EARLIER"
+	app.nb.seedShared("2024-01-14", "PUBLIC_EARLIER")
 	app.Update(privacyKey("c"))
 	if !app.nb.sharedActive() || !strings.Contains(app.View(), "PUBLIC_CURRENT") {
 		t.Fatal("hooks without Inspect lost their existing shared-page fallback")
@@ -227,18 +227,19 @@ func TestSharedUnavailableRefreshRetainsReadingOffset(t *testing.T) {
 	n := sharedNotebook(t)
 	date := n.GetCurrentPage()
 	n.privacyEnabled = true
-	n.contents[date] = strings.Repeat("PUBLIC_LINE\n\n", 100)
-	n.sharedInspections[date] = true
+	n.days.Protect()
+	page := PublicPage{Shared: strings.Repeat("PUBLIC_LINE\n\n", 100)}
+	n.days.Inspect(date, page, nil)
 	n.openShared()
 	n.shared.viewport.SetYOffset(23)
-	n.sharedInspections[date] = false
+	n.days.Inspect(date, PublicPage{}, errors.New("unavailable"))
 	n.refreshShared()
 	if !n.sharedActive() || n.shared.ready || n.sharedPositions[date] != 23 {
 		t.Fatal("unavailable projection erased the last public reading position")
 	}
 	n.Update(tea.KeyMsg{Type: tea.KeyDown})
 	n.closeShared()
-	n.sharedInspections[date] = true
+	n.days.Inspect(date, page, nil)
 	n.openShared()
 	if n.shared.viewport.YOffset != 23 {
 		t.Fatal("successful public read did not restore its pre-error position")

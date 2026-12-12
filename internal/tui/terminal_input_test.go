@@ -195,7 +195,7 @@ func TestTerminalReaderUserNULCannotSpoofEvents(t *testing.T) {
 func TestTerminalReaderViewerContextsOwnPaste(t *testing.T) {
 	for _, which := range []string{"template", "date-help", "viewer-help", "unlock-help"} {
 		t.Run(which, func(t *testing.T) {
-			a := NewApp(NewCalendar([]string{"2026-01-01"}), NewNotebook([]string{"2026-01-01"}), ModeNotebook)
+			a := testViewer([]string{"2026-01-01"}, ModeNotebook)
 			defer a.Close()
 			switch which {
 			case "template":

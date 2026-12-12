@@ -16,8 +16,9 @@ func sharedNotebook(t *testing.T) *Notebook {
 	n := newNotebookAt([]string{date, "2026-10-30"}, date)
 	t.Cleanup(n.Close)
 	n.SetThemePref(ThemePrefDark)
-	n.sharedContents = map[string]string{date: strings.Repeat("SHARED_ONLY\n\n", 100), "2026-10-30": "OTHER_SHARED"}
-	n.SetContents(map[string]string{date: strings.Repeat("PRIVATE_ONLY\n\n", 100), "2026-10-30": "OTHER_PRIVATE"})
+	n.seedShared(date, strings.Repeat("SHARED_ONLY\n\n", 100))
+	n.seedShared("2026-10-30", "OTHER_SHARED")
+	n.seedPlaintext(map[string]string{date: strings.Repeat("PRIVATE_ONLY\n\n", 100), "2026-10-30": "OTHER_PRIVATE"})
 	return n
 }
 
@@ -98,9 +99,7 @@ func TestSharedUpdatesAvailabilityRequiresNonWhitespaceAndTruthfulAbsence(t *tes
 		t.Run(fmt.Sprintf("text=%q", text), func(t *testing.T) {
 			n := sharedNotebook(t)
 			date := n.GetCurrentPage()
-			n.contents[date] = ""
-			n.personalDates[date] = false // Explicit shared-only/absent metadata.
-			n.sharedContents[date] = text
+			n.days.Inspect(date, PublicPage{Shared: text}, nil)
 			n.updateViewportContent()
 			view := ansi.Strip(n.View())
 			available := strings.TrimSpace(text) != ""
@@ -128,8 +127,7 @@ func TestSharedUpdatesRefreshRemovalAndDateChangesStayShared(t *testing.T) {
 	if n.shared.viewport.YOffset != 18 || n.viewport.YOffset != 12 {
 		t.Fatal("date selection mixed private/shared reading positions")
 	}
-	n.sharedContents[n.GetCurrentPage()] = " \n\t "
-	n.updateViewportContent()
+	n.seedShared(n.GetCurrentPage(), " \n\t ")
 	if !n.sharedActive() || !strings.Contains(ansi.Strip(n.View()), "No shared updates for this day.") || strings.Contains(ansi.Strip(n.View()), "SHARED_ONLY") {
 		t.Fatal("removing updates did not show truthful absence in shared mode")
 	}
@@ -163,7 +161,8 @@ func TestSharedPrivacyRelockClearsHiddenViewportAndKeepsPositions(t *testing.T) 
 	n := sharedNotebook(t)
 	date := n.GetCurrentPage()
 	n.privacyEnabled = true
-	n.contents[date] = "SHARED_ONLY"
+	n.days.Protect()
+	n.seedShared(date, "SHARED_ONLY")
 	n.privateDate = date
 	n.privatePage = &PrivatePage{Private: strings.Repeat("PRIVATE_DECRYPTED\n\n", 100), Shared: "SHARED_ONLY", HasPrivate: true}
 	n.updateViewportContent()

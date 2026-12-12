@@ -36,7 +36,7 @@ func TestResponsiveCalendarBoundsAndSmallScreenGuidance(t *testing.T) {
 			cal := NewCalendar([]string{"2026-08-31"})
 			defer cal.Close()
 			cal.SetCursor("2026-08-31") // Six-week month exercises the maximum grid.
-			cal.SetContents(map[string]string{"2026-08-31": strings.Repeat("笔记🙂", 100)})
+			cal.seedPlaintext(map[string]string{"2026-08-31": strings.Repeat("笔记🙂", 100)})
 			cal.privacyEnabled, cal.templatesAvailable = true, true
 			cal.theme.SetStatus(strings.Repeat("very-long-status-", 30)+"\nnext line", 0)
 			if year {
@@ -135,7 +135,7 @@ func TestResponsiveNotebookKeepsLongCodeLinesReadable(t *testing.T) {
 			break
 		}
 	}
-	if !found || app.nb.contents[date] != original {
+	if !found || app.nb.days.Plaintext(date) != original {
 		t.Fatal("narrow rendering lost code text or mutated the stored document")
 	}
 }

@@ -33,14 +33,9 @@ func workflowApp(t *testing.T, mode AppMode, contents map[string]string) *App {
 	for date := range contents {
 		dates = append(dates, date)
 	}
-	app := NewApp(NewCalendar(dates), NewNotebook(dates), mode)
+	app := testViewer(dates, mode)
 	t.Cleanup(app.Close)
-	app.cal.SetContents(contents)
-	owned := make(map[string]string, len(contents))
-	for date, content := range contents {
-		owned[date] = content
-	}
-	app.nb.SetContents(owned)
+	app.nb.seedPlaintext(contents)
 	app.Update(tea.WindowSizeMsg{Width: 120, Height: 60})
 	return app
 }
@@ -63,9 +58,9 @@ func TestSaveWorkflowExternalEditsSynchronizeBothViews(t *testing.T) {
 				t.Fatalf("saves = %d", saves)
 			}
 			for date, want := range map[string]string{first: "updated first", second: "updated second"} {
-				if app.nb.contents[date] != want || app.cal.contents[date] != want || app.cal.previews[date] != want {
+				if app.nb.days.Plaintext(date) != want || app.cal.days.Preview(date) != want || extractPreview(app.cal.days.Preview(date)) != want {
 					t.Fatalf("views disagree for %s: notebook=%q calendar=%q preview=%q", date,
-						app.nb.contents[date], app.cal.contents[date], app.cal.previews[date])
+						app.nb.days.Plaintext(date), app.cal.days.Preview(date), extractPreview(app.cal.days.Preview(date)))
 				}
 			}
 		})
@@ -105,10 +100,10 @@ func TestSaveWorkflowClearingNoteRemovesStalePreview(t *testing.T) {
 		t.Run("shared="+shared, func(t *testing.T) {
 			const date = "2024-01-01"
 			app := workflowApp(t, ModeNotebook, map[string]string{date: "old private text"})
-			app.SetSharedContents(map[string]string{date: shared})
+			app.nb.seedShared(date, shared)
 			app.nb.save = func(_, _, _ string) error { return nil }
 			app.Update(workflowEdit(t, date, "old private text", ""))
-			if app.nb.contents[date] != "" || app.cal.contents[date] != shared || app.cal.previews[date] != shared {
+			if app.nb.days.Plaintext(date) != "" || app.cal.days.Preview(date) != shared || extractPreview(app.cal.days.Preview(date)) != shared {
 				t.Fatal("clearing private text left a stale preview or hid shared content")
 			}
 			if !app.cal.HasData(date) {
@@ -116,7 +111,7 @@ func TestSaveWorkflowClearingNoteRemovesStalePreview(t *testing.T) {
 			}
 			app.canPop = true
 			app.Update(tea.KeyMsg{Type: tea.KeyEsc})
-			if app.cal.contents[date] != shared {
+			if app.cal.days.Preview(date) != shared {
 				t.Fatal("back navigation overwrote the synchronized preview")
 			}
 		})
@@ -162,7 +157,7 @@ func TestSaveWorkflowExternalDurabilityWarningStillRefreshesViews(t *testing.T) 
 			app.cal.save, app.nb.save = save, save
 			msg := workflowEdit(t, date, "old", "published")
 			_, cmd := app.Update(msg)
-			if app.cal.contents[date] != "published" || app.nb.contents[date] != "published" {
+			if app.cal.days.Preview(date) != "published" || app.nb.days.Plaintext(date) != "published" {
 				t.Fatal("published-but-unconfirmed content was not synchronized")
 			}
 			status := app.cal.theme.StatusText()
@@ -220,13 +215,7 @@ func (s *workflowPrivateStore) hooks() PrivacyHooks {
 
 func assertPublicCaches(t *testing.T, app *App) {
 	t.Helper()
-	for _, cache := range []map[string]string{app.nb.contents, app.cal.contents, app.cal.previews} {
-		for date, content := range cache {
-			if strings.Contains(content, "PRIVATE_") {
-				t.Fatalf("private content in public projection for %s", date)
-			}
-		}
-	}
+	assertIndexExcludes(t, app, "PRIVATE_")
 }
 
 func TestSaveWorkflowPrivateCalendarSavePublishesOnlyPublicState(t *testing.T) {
@@ -242,13 +231,13 @@ func TestSaveWorkflowPrivateCalendarSavePublishesOnlyPublicState(t *testing.T) {
 	app.privacy.editor.input.SetValue("PRIVATE_NEW")
 	store.shared[newDate] = "concurrent shared bullet"
 	app.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
-	if store.private[newDate] != "PRIVATE_NEW" || !app.cal.HasData(newDate) || !app.cal.privateDates[newDate] {
+	if store.private[newDate] != "PRIVATE_NEW" || !app.cal.HasData(newDate) || !app.cal.days.Day(newDate).HasPrivate {
 		t.Fatal("private publication was not reflected in public presence")
 	}
 	if app.nb.GetCurrentPage() != oldDate || len(app.nb.pages) != 2 {
 		t.Fatal("private creation changed focus or failed to insert the page")
 	}
-	if app.cal.contents[newDate] != store.shared[newDate] || app.nb.contents[newDate] != store.shared[newDate] {
+	if app.cal.days.Preview(newDate) != store.shared[newDate] || app.nb.sharedText(newDate) != store.shared[newDate] {
 		t.Fatal("private save did not refresh the shared projection")
 	}
 	if len(store.loads) != 1 || store.loads[0] != newDate {
@@ -382,7 +371,7 @@ func TestSaveWorkflowUnchangedExternalEditRefreshesLoadedSnapshot(t *testing.T) 
 			}
 			path := filepath.Join(dir, files[0].Name())
 			app.Update(editDoneMsg{date: date, original: "fresh on disk", path: path, cleanup: func() { _ = os.Remove(path) }})
-			if app.cal.contents[date] != "fresh on disk" || app.nb.contents[date] != "fresh on disk" {
+			if app.cal.days.Preview(date) != "fresh on disk" || app.nb.days.Plaintext(date) != "fresh on disk" {
 				t.Fatal("returning unchanged from an editor left another view stale")
 			}
 		})
@@ -415,7 +404,7 @@ func TestSaveWorkflowTemplateDurabilityOutcomePreservesPublishedState(t *testing
 			}
 			if private {
 				assertPublicCaches(t, app)
-			} else if app.nb.contents[date] != content || app.cal.contents[date] != content {
+			} else if app.nb.days.Plaintext(date) != content || app.cal.days.Preview(date) != content {
 				t.Fatal("published template content was not synchronized")
 			}
 		})

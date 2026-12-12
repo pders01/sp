@@ -24,7 +24,7 @@ func TestDateJumpRejectsInvalidAndNoncanonicalInputWithoutNavigation(t *testing.
 		app := workflowApp(t, ModeCalendar, map[string]string{"2026-01-01": "saved"})
 		before := app.cal.CursorDate()
 		jumpToDate(t, app, value)
-		if app.dateJump == nil || app.dateJump.err == "" || app.cal.CursorDate() != before || app.IsQuitting() || len(app.cal.hasData) != 1 {
+		if app.dateJump == nil || app.dateJump.err == "" || app.cal.CursorDate() != before || app.IsQuitting() || len(app.days.Dates()) != 1 {
 			t.Fatalf("invalid date %q changed state or lacked feedback", value[:min(len(value), 40)])
 		}
 	}
@@ -36,7 +36,7 @@ func TestDateJumpCalendarSelectsExactDateAndResetsPeriodPreference(t *testing.T)
 	app.cal.preferredDay = 31
 	app.Update(privacyKey("y"))
 	jumpToDate(t, app, "2024-02-29")
-	if app.dateJump != nil || app.Mode() != ModeCalendar || app.cal.CursorDate() != "2024-02-29" || app.cal.view != ViewMonth || app.cal.preferredDay != 0 || len(app.cal.hasData) != 0 || len(app.nb.pages) != 0 {
+	if app.dateJump != nil || app.Mode() != ModeCalendar || app.cal.CursorDate() != "2024-02-29" || app.cal.view != ViewMonth || app.cal.preferredDay != 0 || len(app.days.Dates()) != 0 || len(app.nb.pages) != 0 {
 		t.Fatal("calendar jump did not focus exact date or manufactured an entry")
 	}
 }
@@ -94,13 +94,7 @@ func TestDateJumpOnlyLoadsSelectedPrivatePageAndDoesNotMaskLoadError(t *testing.
 				t.Fatal("date selection hid a load error or left stale private text")
 			}
 		}
-		for _, cache := range []map[string]string{app.nb.contents, app.cal.contents, app.cal.previews} {
-			for _, text := range cache {
-				if strings.Contains(text, "PRIVATE_CANARY") {
-					t.Fatal("private jump text entered public caches")
-				}
-			}
-		}
+		assertIndexExcludes(t, app, "PRIVATE_CANARY")
 	}
 }
 

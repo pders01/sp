@@ -7,6 +7,7 @@ import (
 
 	"filippo.io/age"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/pders01/sp/internal/notebook"
 	"golang.org/x/term"
 )
 
@@ -31,9 +32,9 @@ type unlockScreen struct {
 }
 
 func newUnlockScreen(options UnlockOptions) *unlockScreen {
-	cal, nb := NewCalendar(nil), NewNotebook(nil)
-	cal.SetThemePref(options.Theme)
-	screen := &unlockScreen{app: NewApp(cal, nb, ModeNotebook)}
+	screen := &unlockScreen{app: NewApp(notebook.New(nil), ModeNotebook)}
+	screen.app.cal.SetThemePref(options.Theme)
+	screen.app.nb.SetThemePref(options.Theme)
 	screen.app.SetPrivacy(PrivacyHooks{
 		IsUnlocked: options.IsUnlocked, Unlock: options.Unlock, AsyncUnlock: true,
 		Lock: func() {

@@ -72,8 +72,8 @@ func TestPlainNotebookDistinguishesSavedEmptyAbsentAndSharedOnly(t *testing.T) {
 	if !strings.Contains(app.View(), "This note is empty") {
 		t.Fatal("saved empty personal writing was described as absent")
 	}
-	app.SetSharedContents(map[string]string{date: "PUBLIC"})
-	app.SetPersonalPresence(map[string]bool{date: false})
+	app.days.Inspect(date, PublicPage{Shared: "PUBLIC"}, nil)
+	app.nb.updateViewportContent()
 	if !strings.Contains(app.View(), "No personal note") || !strings.Contains(app.View(), "Shared updates available") {
 		t.Fatal("shared-only state was described as a saved personal note")
 	}

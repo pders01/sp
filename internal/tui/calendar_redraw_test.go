@@ -21,9 +21,9 @@ func TestCalendarMonthSharedNavigationDoesNotScrollGrid(t *testing.T) {
 	for day := 1; day <= 15; day++ {
 		dates = append(dates, fmt.Sprintf("2026-06-%02d", day))
 	}
-	cal := NewCalendar(dates)
+	app := testViewer(dates, ModeCalendar)
+	cal := app.cal
 	cal.SetThemePref(ThemePrefDark)
-	app := NewApp(cal, NewNotebook(dates), ModeCalendar)
 	defer app.Close()
 	app.SetPrivacy(PrivacyHooks{Inspect: func(date string) (PublicPage, error) {
 		if date == dates[14] {

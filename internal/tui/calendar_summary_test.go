@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/pders01/sp/internal/notebook"
 )
 
 func TestMonthSparklineRepresentsEveryDayAtEverySupportedWidth(t *testing.T) {
@@ -27,7 +28,7 @@ func TestMonthSparklineRepresentsEveryDayAtEverySupportedWidth(t *testing.T) {
 				defer cal.Close()
 				for day := 1; day <= days; day++ {
 					date := first.AddDate(0, 0, day-1).Format(time.DateOnly)
-					cal.hasData = map[string]bool{date: true}
+					cal.days = notebook.New([]string{date})
 					spark := cal.monthSparkline(first, last, width)
 					cells := []rune(ansi.Strip(spark))
 					if len(cells) != min(width, days) || lipgloss.Width(spark) > width {

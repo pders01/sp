@@ -22,20 +22,7 @@ type sharedUpdates struct {
 func (n *Notebook) sharedActive() bool { return n.shared != nil }
 
 func (n *Notebook) sharedText(date string) string {
-	if n.privacyEnabled {
-		if available, inspected := n.sharedInspections[date]; inspected {
-			if !available {
-				return ""
-			}
-			return n.contents[date] // Fresh public inspection wins over private-page caches.
-		}
-		if n.privatePage != nil && n.privateDate == date && strings.TrimSpace(n.privatePage.Shared) != "" {
-			return n.privatePage.Shared
-		}
-		// In privacy mode contents is the public-only projection from Inspect.
-		return n.contents[date]
-	}
-	return n.sharedContents[date]
+	return n.days.Day(date).Shared
 }
 
 func (n *Notebook) hasShared() bool {
@@ -104,7 +91,7 @@ func (n *Notebook) refreshShared() {
 	ready := strings.TrimSpace(text) != ""
 	if !ready {
 		message := "No shared updates for this day."
-		if available, inspected := n.sharedInspections[s.date]; inspected && !available {
+		if n.days.Day(s.date).SharedError != "" {
 			message = "Shared updates unavailable for this day."
 		}
 		content = insetNotebookBody(message)

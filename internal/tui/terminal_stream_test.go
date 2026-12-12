@@ -199,7 +199,7 @@ func TestTerminalStreamEscapeThenPhysicalControlIsOrdered(t *testing.T) {
 
 func TestTerminalStreamEscapeClosesHelpBeforeImmediateRelock(t *testing.T) {
 	const date = "2026-01-01"
-	a := NewApp(NewCalendar([]string{date}), NewNotebook([]string{date}), ModeNotebook)
+	a := testViewer([]string{date}, ModeNotebook)
 	defer a.Close()
 	locked := false
 	a.SetPrivacy(PrivacyHooks{
@@ -460,7 +460,7 @@ func TestTerminalStreamReadDataWithEOF(t *testing.T) {
 }
 
 func TestTerminalBatchedInvalidRunesDoNotAuthenticate(t *testing.T) {
-	a := NewApp(NewCalendar(nil), NewNotebook(nil), ModeNotebook)
+	a := testViewer(nil, ModeNotebook)
 	defer a.Close()
 	calls := 0
 	a.SetPrivacy(PrivacyHooks{Unlock: func([]byte) error { calls++; return nil }})
@@ -491,7 +491,7 @@ func TestTerminalBatchedRunesAreLiteralOwnership(t *testing.T) {
 		if e.input.Value() != string(key.Runes) {
 			t.Fatalf("batch normalized: %q", e.input.Value())
 		}
-		a := NewApp(NewCalendar(nil), NewNotebook(nil), ModeNotebook)
+		a := testViewer(nil, ModeNotebook)
 		a.SetPrivacy(PrivacyHooks{Unlock: func([]byte) error { t.Error("batch authenticated"); return nil }})
 		a.startUnlock()
 		a.privacy.keyHelp = newKeyHelp("Synthetic", nil, "", 80, 24)

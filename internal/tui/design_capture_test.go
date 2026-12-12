@@ -220,11 +220,11 @@ func designCaptureApp(t *testing.T, scene designCaptureScene, theme string, size
 	if scene.id == "empty" {
 		dates = nil
 	}
-	cal := NewCalendar(dates)
+	app := testViewerAt(dates, mode, designCaptureDate)
+	cal, nb := app.Views()
 	cal.SetThemePref(theme)
 	cal.today = time.Date(2026, time.October, 31, 0, 0, 0, 0, time.UTC)
 	cal.cursor = cal.today
-	nb := newNotebookAt(dates, designCaptureDate)
 	nb.SetThemePref(theme)
 	if scene.id != "empty" {
 		contents := map[string]string{
@@ -237,11 +237,9 @@ func designCaptureApp(t *testing.T, scene designCaptureScene, theme string, size
 		if scene.id == "plain-empty" {
 			contents[designCaptureDate] = ""
 		}
-		cal.SetContents(contents)
-		nb.SetContents(contents)
+		nb.seedPlaintext(contents)
 		nb.SetCurrentDate(designCaptureDate)
 	}
-	app := NewApp(cal, nb, mode)
 	t.Cleanup(func() {
 		// These are display-only jobs with no worker. Never let Close wait for
 		// a fake unlock or consume a fake template completion as real work.
@@ -256,7 +254,7 @@ func designCaptureApp(t *testing.T, scene designCaptureScene, theme string, size
 	})
 	app.Update(size) // No Init: in particular, no appearance subscription.
 	if scene.id == "plain-shared" {
-		app.SetSharedContents(map[string]string{designCaptureDate: designCaptureShared})
+		app.nb.seedShared(designCaptureDate, designCaptureShared)
 	}
 	if scene.id == "year" || scene.id == "private-year" {
 		cal.view = ViewYear

@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/pders01/sp/internal/editor"
+	"github.com/pders01/sp/internal/notebook"
 	"github.com/pders01/sp/internal/scratchpad"
 )
 
@@ -32,15 +33,14 @@ type editDoneMsg struct {
 // Notebook represents the notebook view
 type Notebook struct {
 	pages              []string
-	contents           map[string]string
+	days               *notebook.Index
 	current            int
 	today              string // Session-start date for startup and creation.
 	diagnostics        string
 	viewport           viewport.Model
-	positions          map[string]int  // Session-only offsets, never private text.
-	personalDates      map[string]bool // Public presence: saved-empty differs from absent.
-	viewportDate       string          // The date actually rendered, not an index.
-	viewportReady      bool            // False for transient private/error projections.
+	positions          map[string]int // Session-only offsets, never private text.
+	viewportDate       string         // The date actually rendered, not an index.
+	viewportReady      bool           // False for transient private/error projections.
 	width              int
 	height             int
 	quitting           bool
@@ -59,11 +59,9 @@ type Notebook struct {
 	canRelock          bool
 	privatePage        *PrivatePage
 	privateDate        string
-	sharedContents     map[string]string
 	inspectShared      func(string) (PublicPage, error)
 	shared             *sharedUpdates
-	sharedPositions    map[string]int  // Read-only shared offsets; never private text.
-	sharedInspections  map[string]bool // Present: authoritative public result; false: unavailable.
+	sharedPositions    map[string]int // Read-only shared offsets; never private text.
 	onChange           func(date, content string)
 	onLoad             func(date, content string)
 	onRecovery         func(scratchpad.RecoveryReference)
@@ -74,35 +72,21 @@ type Notebook struct {
 	review             *externalDraftReview
 }
 
-// NewNotebook creates a new notebook instance. Pages are copied and
-// sorted descending internally so the caller's slice keeps its order.
-func NewNotebook(pages []string) *Notebook {
-	return newNotebookAt(pages, time.Now().Format(time.DateOnly))
-}
-
-func newNotebookAt(pages []string, today string) *Notebook {
-	owned := append([]string(nil), pages...)
-	sort.Sort(sort.Reverse(sort.StringSlice(owned)))
-	n := &Notebook{
-		pages:             owned,
-		contents:          make(map[string]string),
-		drafts:            make(map[string]editDoneMsg),
-		positions:         make(map[string]int),
-		personalDates:     make(map[string]bool),
-		sharedContents:    make(map[string]string),
-		sharedPositions:   make(map[string]int),
-		sharedInspections: make(map[string]bool),
-		current:           notebookStartIndex(owned, today),
-		today:             today,
-		width:             80,
-		height:            24,
-		icons:             DefaultIconSet(),
-		theme:             newThemeWatcher(ThemePrefAuto),
+func newNotebook(days *notebook.Index, today string) *Notebook {
+	pages := days.Dates()
+	return &Notebook{
+		days:            days,
+		pages:           pages,
+		drafts:          make(map[string]editDoneMsg),
+		positions:       make(map[string]int),
+		sharedPositions: make(map[string]int),
+		current:         notebookStartIndex(pages, today),
+		today:           today,
+		width:           80,
+		height:          24,
+		icons:           DefaultIconSet(),
+		theme:           newThemeWatcher(ThemePrefAuto),
 	}
-	for _, date := range owned {
-		n.personalDates[date] = true
-	}
-	return n
 }
 
 // SetThemePref sets the initial theme preference. Call before Init so
@@ -197,7 +181,7 @@ func (n *Notebook) startEdit(date string) tea.Cmd {
 	if n.editor == nil || n.save == nil {
 		return nil
 	}
-	original := n.contents[date]
+	original := n.days.Plaintext(date)
 	if n.loader != nil {
 		content, err := n.loader(date)
 		if err != nil {
@@ -208,7 +192,9 @@ func (n *Notebook) startEdit(date string) tea.Cmd {
 		if n.onLoad != nil {
 			n.onLoad(date, content)
 		} else {
-			n.contents[date] = content
+			if content != "" || n.days.Day(date).HasPrivate {
+				n.days.SetPlaintext(date, content)
+			}
 			n.updateViewportContent()
 		}
 	}
@@ -436,29 +422,24 @@ func (n *Notebook) updateViewportContent() {
 		n.setReadingContent("")
 		return
 	}
-	content := n.contents[n.pages[n.current]]
+	date := n.GetCurrentPage()
+	day := n.days.Day(date)
+	page := PrivatePage{HasPrivate: day.HasPrivate, LoadError: day.PersonalError}
 	if n.privacyEnabled {
-		page := PrivatePage{Shared: content, Locked: true, HasPrivate: true}
-		if n.privatePage != nil && n.privateDate == n.pages[n.current] {
+		page.Locked = true
+		if n.privatePage != nil && n.privateDate == date {
 			page = *n.privatePage
 		}
-		n.setReadingContent(n.renderPrivateAreas(page))
-		return
+	} else {
+		page.Private = n.days.Plaintext(date)
 	}
-	n.setReadingContent(n.renderPrivateAreas(PrivatePage{Private: content, HasPrivate: content != "" || n.personalDates[n.pages[n.current]]}))
-}
-
-// SetContents sets the contents for all pages
-func (n *Notebook) SetContents(contents map[string]string) {
-	n.contents = contents
-	n.updateViewportContent()
+	n.setReadingContent(n.renderPrivateAreas(page))
 }
 
 // SetPageContent inserts or refreshes a persisted page without changing focus.
 func (n *Notebook) SetPageContent(date, content string) {
 	n.AddPage(date)
-	n.personalDates[date] = true
-	n.contents[date] = content
+	n.days.SetPlaintext(date, content)
 	if len(n.pages) > 0 && n.pages[n.current] == date {
 		n.updateViewportContent()
 	}
@@ -514,20 +495,13 @@ func (n *Notebook) ClearState() {
 	n.selected = ""
 }
 
-// CurrentContent returns the rendered content of the active page.
-// Used by the router so the calendar can update its hasData/previews
-// after the notebook persists an inline edit.
+// CurrentContent never substitutes shared updates for personal text.
 func (n *Notebook) CurrentContent() (date, content string) {
-	if len(n.pages) == 0 {
-		return "", ""
-	}
-	d := n.pages[n.current]
-	return d, n.contents[d]
+	date = n.GetCurrentPage()
+	return date, n.days.Plaintext(date)
 }
 
-// AddPage inserts the given date into the page list (sorted descending)
-// when not already present and seeds an empty content entry. No-op when
-// the date is already known.
+// AddPage extends navigation only. Visiting a date is not a publication.
 func (n *Notebook) AddPage(date string) {
 	for _, p := range n.pages {
 		if p == date {
@@ -544,8 +518,5 @@ func (n *Notebook) AddPage(date string) {
 				break
 			}
 		}
-	}
-	if _, ok := n.contents[date]; !ok {
-		n.contents[date] = ""
 	}
 }

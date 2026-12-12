@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -13,7 +14,7 @@ func TestCalendarPreviewUXOrdinaryFrameShowsDocument(t *testing.T) {
 	cal := NewCalendar(nil)
 	defer cal.Close()
 	cal.SetCursor("2020-08-31") // Six weeks, including the focused last day.
-	cal.SetContents(map[string]string{
+	cal.seedPlaintext(map[string]string{
 		"2020-08-31": "# Synthetic heading\n\nUseful preview sentence beyond the cell annotation.",
 	})
 	cal.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
@@ -40,7 +41,7 @@ func TestCalendarPreviewUXFrameMatrix(t *testing.T) {
 				cal := NewCalendar(nil)
 				defer cal.Close()
 				cal.SetCursor(month.date)
-				cal.SetContents(map[string]string{month.date: "Synthetic title\nPUBLIC SECOND LINE"})
+				cal.seedPlaintext(map[string]string{month.date: "Synthetic title\nPUBLIC SECOND LINE"})
 				cal.Update(size)
 				view := cal.View()
 				assertFrameFits(t, view, size)
@@ -72,7 +73,7 @@ func TestCalendarPreviewUXAllocationAndCompleteWeeks(t *testing.T) {
 			cal := NewCalendar([]string{date})
 			defer cal.Close()
 			cal.SetCursor(date)
-			cal.SetContents(map[string]string{date: "Synthetic title\nPUBLIC SECOND LINE"})
+			cal.seedPlaintext(map[string]string{date: "Synthetic title\nPUBLIC SECOND LINE"})
 			weeks := cal.monthRows()
 			minimum := weekHeaderRow + weeks*minCellHeight
 			for height := minimum; height <= weekHeaderRow+weeks*maxCellHeight+12; height++ {
@@ -130,7 +131,7 @@ func TestCalendarPreviewUXMinimumGuidanceAndClipping(t *testing.T) {
 	cal := NewCalendar(nil)
 	defer cal.Close()
 	cal.SetCursor("2020-08-31")
-	cal.SetContents(map[string]string{"2020-08-31": strings.Repeat("Synthetic 笔记🙂\tline\n", 100) + "UNSEEN_TAIL"})
+	cal.seedPlaintext(map[string]string{"2020-08-31": strings.Repeat("Synthetic 笔记🙂\tline\n", 100) + "UNSEEN_TAIL"})
 	cal.theme.SetStatus(strings.Repeat("synthetic status ", 30), 0)
 	for _, size := range []tea.WindowSizeMsg{
 		{Width: 0, Height: 0}, {Width: 1, Height: 1},
@@ -153,7 +154,7 @@ func TestCalendarPreviewUXMinimumGuidanceAndClipping(t *testing.T) {
 	if !strings.Contains(view, "… · Enter: full note") || strings.Contains(view, "UNSEEN_TAIL") {
 		t.Fatal("clipped excerpt did not distinguish itself from the full note")
 	}
-	if !strings.HasSuffix(cal.contents["2020-08-31"], "UNSEEN_TAIL") {
+	if !strings.HasSuffix(cal.days.Preview("2020-08-31"), "UNSEEN_TAIL") {
 		t.Fatal("clipping mutated the stored document")
 	}
 }
@@ -172,10 +173,9 @@ func TestCalendarPreviewUXPrivacyPublicProjectionOnly(t *testing.T) {
 		{"empty-shared", "", false, "Shared-only entry; no shared content."},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			cal := NewCalendar([]string{date})
+			app := testViewer([]string{date}, ModeCalendar)
+			cal := app.cal
 			cal.SetCursor(date)
-			nb := NewNotebook([]string{date})
-			app := NewApp(cal, nb, ModeCalendar)
 			defer app.Close()
 			loads := 0
 			cal.loader = func(string) (string, error) {
@@ -184,7 +184,7 @@ func TestCalendarPreviewUXPrivacyPublicProjectionOnly(t *testing.T) {
 			}
 			app.SetPrivacy(PrivacyHooks{
 				Inspect: func(string) (PublicPage, error) {
-					return PublicPage{Shared: scenario.shared, HasPrivate: scenario.private}, nil
+					return PublicPage{Exists: true, Shared: scenario.shared, HasPrivate: scenario.private}, nil
 				},
 				IsUnlocked: func() bool { return true },
 				Load: func(string) (PrivatePage, error) {
@@ -214,7 +214,7 @@ func TestCalendarPreviewUXPrivacyPublicProjectionOnly(t *testing.T) {
 					t.Fatal("shared preview was not labeled")
 				}
 			}
-			if cal.contents[date] != scenario.shared {
+			if cal.days.Preview(date) != scenario.shared {
 				t.Fatal("rendering changed the public projection")
 			}
 		})
@@ -230,7 +230,7 @@ func TestCalendarPreviewUXEmptyAndUnavailable(t *testing.T) {
 		t.Fatal("empty date has no useful preview state")
 	}
 	cal.MarkDate("2020-08-31", "STALE_PUBLIC_CONTENT")
-	cal.loadErrors["2020-08-31"] = "synthetic load failure"
+	cal.days.Inspect("2020-08-31", PublicPage{}, errors.New("synthetic load failure"))
 	view := ansi.Strip(cal.View())
 	if !strings.Contains(view, "Entry unavailable") || strings.Contains(view, "STALE_PUBLIC_CONTENT") {
 		t.Fatal("unavailable entry rendered stale content")

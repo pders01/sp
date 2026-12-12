@@ -82,15 +82,11 @@ func TestPrivacyCalendarDoesNotLoadPrivateArchive(t *testing.T) {
 	if calls != 1 || !strings.Contains(app.View(), "PRIVATE CANARY") {
 		t.Fatal("opening notebook should load just the active private page")
 	}
-	if strings.Contains(app.nb.contents[app.nb.GetCurrentPage()], "PRIVATE CANARY") {
+	if strings.Contains(app.nb.days.Plaintext(app.nb.GetCurrentPage()), "PRIVATE CANARY") {
 		t.Fatal("private projection was copied into shared contents")
 	}
 	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	for _, content := range app.cal.contents {
-		if strings.Contains(content, "PRIVATE CANARY") {
-			t.Fatal("popping notebook copied private text into calendar cache")
-		}
-	}
+	assertIndexExcludes(t, app, "PRIVATE CANARY")
 }
 
 func TestPrivacyUnlockIsMaskedAndFailedAttemptCleared(t *testing.T) {
@@ -209,14 +205,10 @@ func TestPrivacyTemplateDoesNotPopulateSharedCaches(t *testing.T) {
 		date:   app.nb.GetCurrentPage(),
 		result: TemplateApplyResult{Content: "PRIVATE TEMPLATE", Applied: []string{"test"}},
 	})
-	if strings.Contains(app.nb.contents[app.nb.GetCurrentPage()], "PRIVATE TEMPLATE") {
+	if strings.Contains(app.nb.days.Plaintext(app.nb.GetCurrentPage()), "PRIVATE TEMPLATE") {
 		t.Fatal("private template copied to shared notebook cache")
 	}
-	for _, content := range app.cal.contents {
-		if strings.Contains(content, "PRIVATE TEMPLATE") {
-			t.Fatal("private template copied to calendar")
-		}
-	}
+	assertIndexExcludes(t, app, "PRIVATE TEMPLATE")
 }
 
 func TestLegacyNotebookOmitsEmptySharedSection(t *testing.T) {
@@ -225,8 +217,8 @@ func TestLegacyNotebookOmitsEmptySharedSection(t *testing.T) {
 			app := newTestApp(ModeNotebook)
 			defer app.Close()
 			date := app.nb.GetCurrentPage()
-			app.nb.SetContents(map[string]string{date: "legacy private text"})
-			app.SetSharedContents(map[string]string{date: shared})
+			app.nb.seedPlaintext(map[string]string{date: "legacy private text"})
+			app.nb.seedShared(date, shared)
 			app.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 			view := app.View()
 			if !strings.Contains(view, "legacy private text") {
@@ -243,8 +235,8 @@ func TestLegacySharedProjectionDoesNotChangeEditablePrivateText(t *testing.T) {
 	app := newTestApp(ModeNotebook)
 	defer app.Close()
 	date := app.nb.GetCurrentPage()
-	app.nb.SetContents(map[string]string{date: "legacy private text"})
-	app.SetSharedContents(map[string]string{date: "shared contribution"})
+	app.nb.seedPlaintext(map[string]string{date: "legacy private text"})
+	app.nb.seedShared(date, "shared contribution")
 	app.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	if strings.Contains(app.View(), "shared contribution") || !strings.Contains(app.View(), "legacy private text") || !strings.Contains(app.View(), "Shared updates available") {
 		t.Fatal("legacy notebook did not keep the note primary with a shared affordance")

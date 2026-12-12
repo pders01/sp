@@ -11,9 +11,7 @@ import (
 )
 
 func newTestApp(mode AppMode) *App {
-	cal := NewCalendar([]string{"2024-01-15"})
-	nb := NewNotebook([]string{"2024-01-15"})
-	return NewApp(cal, nb, mode)
+	return testViewer([]string{"2024-01-15"}, mode)
 }
 
 func TestAppInitStartsBothViews(t *testing.T) {
@@ -225,7 +223,7 @@ func TestAppTemplateChooserAppliesSelectedSections(t *testing.T) {
 	if app.templateChooser != nil {
 		t.Error("template chooser remained open after apply")
 	}
-	if got := app.cal.contents[date]; got != "## Workday timebox\n" {
+	if got := app.cal.days.Preview(date); got != "## Workday timebox\n" {
 		t.Errorf("calendar content = %q", got)
 	}
 	if !app.templateApplied(date, "timebox") {
@@ -293,7 +291,7 @@ func TestAppTemplateChooserCancelsApplyOnQuit(t *testing.T) {
 			Applied: []string{"slow"},
 		},
 	})
-	if strings.Contains(app.cal.contents[app.cal.CursorDate()], "must not") {
+	if strings.Contains(app.cal.days.Preview(app.cal.CursorDate()), "must not") {
 		t.Error("late template result was applied after quit")
 	}
 }
@@ -347,9 +345,8 @@ func TestAppTemplateChooserCanForceReapply(t *testing.T) {
 }
 
 func TestAppCalendarDrillSeedsMissingDate(t *testing.T) {
-	cal := NewCalendar(nil)
-	nb := NewNotebook(nil)
-	app := NewApp(cal, nb, ModeCalendar)
+	app := testViewer(nil, ModeCalendar)
+	cal := app.cal
 	defer app.Close()
 	app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 

@@ -118,13 +118,7 @@ func TestPrivateConflictComparisonStaysOutOfPublicCaches(t *testing.T) {
 	app.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
 	current = "PRIVATE_CURRENT_CANARY"
 	app.Update(tea.KeyMsg{Type: tea.KeyF2})
-	for _, cache := range []map[string]string{app.nb.contents, app.cal.contents, app.cal.previews} {
-		for _, value := range cache {
-			if strings.Contains(value, "PRIVATE_") {
-				t.Fatal("comparison text entered a shared/calendar cache")
-			}
-		}
-	}
+	assertIndexExcludes(t, app, "PRIVATE_")
 }
 
 func TestDraftReviewQuotesControlsAndFitsTerminal(t *testing.T) {

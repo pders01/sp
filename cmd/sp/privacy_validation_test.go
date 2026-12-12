@@ -40,17 +40,18 @@ func TestPrivacyValidationHistoryAndConcurrentSharedAppend(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		gotDates, contents, applied, err := loadAll(mgr)
+		days, applied, err := loadAll(mgr)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(gotDates, dates) || len(applied) != 0 {
+		gotDates := days.Dates()
+		if !days.Protected() || !reflect.DeepEqual(gotDates, dates) || len(applied) != 0 {
 			t.Fatalf("archive dates/metadata = %v/%v", gotDates, applied)
 		}
 		for _, date := range dates {
 			// Public ALL-date shared history is intentional, including after unlock.
-			if !strings.Contains(contents[date], "PUBLIC-"+date) || strings.Contains(contents[date], "PRIVATE-") {
-				t.Errorf("unlocked=%v: unexpected archive projection %q", unlocked, contents[date])
+			if preview := days.Preview(date); !strings.Contains(preview, "PUBLIC-"+date) || strings.Contains(preview, "PRIVATE-") || days.Plaintext(date) != "" {
+				t.Errorf("unlocked=%v: unexpected archive projection %q", unlocked, preview)
 			}
 			page, err := hooks.Load(date)
 			if err != nil || page.Locked == unlocked || !page.HasPrivate {
@@ -204,8 +205,8 @@ func TestPrivacyValidationPrivateTemplatePreservesSharedArea(t *testing.T) {
 		t.Fatalf("private template modified public area: before=%+v after=%+v err=%v", sharedBefore, sharedAfter, err)
 	}
 	mgr.Lock()
-	_, contents, applied, err := loadAll(mgr)
-	if err != nil || contents[date] != sharedBefore.Content || len(applied) != 0 {
-		t.Fatalf("private template leaked into archive projection: %v, %v, %v", contents, applied, err)
+	days, applied, err := loadAll(mgr)
+	if err != nil || days.Preview(date) != sharedBefore.Content || days.Plaintext(date) != "" || len(applied) != 0 {
+		t.Fatalf("private template leaked into archive projection: %v, %v", applied, err)
 	}
 }

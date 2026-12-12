@@ -318,11 +318,12 @@ func TestPrivacyValidationTemplateFailureAndLateResultIsolation(t *testing.T) {
 	app := newTestApp(ModeNotebook)
 	defer app.Close()
 	date := app.nb.GetCurrentPage()
-	app.nb.SetContents(map[string]string{date: "shared notebook"})
-	app.cal.SetContents(map[string]string{date: "shared calendar"})
+	app.nb.seedShared(date, "shared")
 	app.SetPrivacy(PrivacyHooks{
 		IsUnlocked: func() bool { return true },
-		Load:       func(string) (PrivatePage, error) { return PrivatePage{Private: "private baseline"}, nil },
+		Load: func(string) (PrivatePage, error) {
+			return PrivatePage{Private: "private baseline", Shared: "shared"}, nil
+		},
 	})
 	app.SetTemplates([]DayTemplate{{ID: "synthetic", Name: "Synthetic"}}, nil,
 		func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
@@ -340,7 +341,7 @@ func TestPrivacyValidationTemplateFailureAndLateResultIsolation(t *testing.T) {
 	}
 	app.quitting = true
 	app.Update(templateAppliedMsg{date: date, result: TemplateApplyResult{Content: "private late template", Applied: []string{"synthetic"}}})
-	if app.privacy.editor != nil || app.nb.contents[date] != "shared notebook" || app.cal.contents[date] != "shared calendar" {
+	if app.privacy.editor != nil || app.nb.sharedText(date) != "shared" || app.cal.days.Preview(date) != "shared" {
 		t.Fatal("failed/late private template contaminated shared caches or reopened the editor")
 	}
 }

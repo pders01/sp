@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/pders01/sp/internal/notebook"
 	"github.com/pders01/sp/internal/scratchpad"
 	"golang.org/x/term"
 )
@@ -28,12 +29,8 @@ type PrivatePage struct {
 	Applied    []string // Private template metadata, populated only after unlock.
 }
 
-// PublicPage contains only deliberately shared text and public presence metadata.
-// Inspecting it must never decrypt or return private writing.
-type PublicPage struct {
-	Shared     string
-	HasPrivate bool
-}
+// PublicPage contains no personal document, even in an unlocked session.
+type PublicPage = notebook.PublicPage
 
 // PrivacyHooks keeps key handling and persistence outside the UI. Inspect can
 // populate public projections; Load reads only the active private page.
@@ -81,9 +78,10 @@ func (a *App) SetPrivacy(hooks PrivacyHooks) {
 		a.setPrivacyStatus(err.Error())
 		return
 	}
+	preloaded := a.privacy == nil && a.days.Protected()
+	a.days.Protect()
 	a.privacy = &privacyState{hooks: hooks}
 	a.SetSharedInspector(hooks.Inspect)
-	a.nb.sharedInspections = make(map[string]bool)
 	a.installPrivacyIndicators()
 	a.nb.privacyEnabled = true
 	a.cal.privacyEnabled = true
@@ -91,12 +89,15 @@ func (a *App) SetPrivacy(hooks PrivacyHooks) {
 	a.nb.editor, a.nb.save, a.nb.loader = nil, nil, nil
 	a.cal.editor, a.cal.save, a.cal.loader = nil, nil, nil
 	a.nb.editorProvider, a.cal.editorProvider = nil, nil
-	for date := range a.cal.hasData {
-		// Without an inspector, treat presence conservatively rather than
-		// claiming a known date has no entry. Production hooks inspect it.
-		a.cal.privateDates[date] = true
-		a.refreshPublicPage(date)
+	// An archive loaded in protected mode already has public snapshots.
+	// Switching modes or replacing hooks requires fresh inspection.
+	if !preloaded && hooks.Inspect != nil {
+		for _, date := range a.days.Dates() {
+			page, err := hooks.Inspect(date)
+			a.days.Inspect(date, page, err)
+		}
 	}
+	a.nb.updateViewportContent()
 	if a.mode == ModeNotebook {
 		a.refreshPrivatePage()
 	}
@@ -107,34 +108,14 @@ func (a *App) refreshPublicPage(date string) {
 		return
 	}
 	page, err := a.nb.inspectShared(date)
-	a.nb.sharedInspections[date] = err == nil
-	cache := a.nb.contents
-	if a.privacy == nil {
-		cache = a.nb.sharedContents
-	}
-	if err != nil {
-		a.cal.loadErrors[date] = err.Error()
-		delete(cache, date)
-	} else {
-		delete(a.cal.loadErrors, date)
-		cache[date] = page.Shared
-		if a.privacy != nil {
-			a.cal.privateDates[date] = page.HasPrivate
-		}
-		// Inspecting an unsaved day must not create a presence marker.
-		// Plaintext calendars prefer an existing personal preview.
-		if (a.cal.HasData(date) || page.HasPrivate || page.Shared != "") &&
-			(a.privacy != nil || a.nb.contents[date] == "") {
-			a.cal.MarkDate(date, page.Shared)
-		}
-	}
+	a.days.Inspect(date, page, err)
 	if date == a.nb.GetCurrentPage() {
 		a.nb.updateViewportContent()
 	}
 }
 
 func (a *App) privateLoadFailed(date string, err error) {
-	a.cal.loadErrors[date] = err.Error()
+	a.days.PersonalFailure(date)
 	if a.nb.GetCurrentPage() == date {
 		a.nb.privatePage = &PrivatePage{LoadError: err.Error()}
 		a.nb.privateDate = date
@@ -157,12 +138,26 @@ func (a *App) refreshPrivatePage() {
 		a.privateLoadFailed(date, err)
 		return
 	}
-	delete(a.cal.loadErrors, date)
-	a.cal.privateDates[date] = page.HasPrivate || page.Private != ""
-	a.nb.privatePage, a.nb.privateDate = &page, date
-	if !page.Locked {
+	a.showPrivatePage(date, page)
+}
+
+// The active reader owns decrypted text, not another shared-content cache.
+// When there is an inspector its result (including absence or failure) wins.
+func (a *App) showPrivatePage(date string, page PrivatePage) {
+	page.HasPrivate = page.HasPrivate || page.Private != ""
+	if a.nb.inspectShared == nil {
+		a.days.Inspect(date, PublicPage{HasPrivate: page.HasPrivate, Shared: page.Shared}, nil)
+	}
+	if page.HasPrivate {
+		a.days.Published(date)
+	}
+	page.Shared = ""
+	if page.Locked {
+		page.Private, page.Applied = "", nil
+	} else {
 		a.setPrivateApplied(date, page.Applied)
 	}
+	a.nb.privatePage, a.nb.privateDate = &page, date
 	a.nb.updateViewportContent()
 }
 
@@ -210,8 +205,7 @@ func (a *App) startPrivateEdit(date string) tea.Cmd {
 		return nil
 	}
 	if a.mode == ModeNotebook && a.nb.GetCurrentPage() == date {
-		a.nb.privatePage, a.nb.privateDate = &page, date
-		a.nb.updateViewportContent()
+		a.showPrivatePage(date, page)
 	}
 	if page.Locked {
 		a.privacy.editAfter = date
@@ -462,12 +456,9 @@ func (a *App) clearPrivateProjections(discardEditor bool) {
 	a.cal.keyHelp, a.cal.review = nil, nil
 	a.nb.keyHelp, a.nb.review = nil, nil
 	date := a.nb.GetCurrentPage()
-	page := &PrivatePage{Locked: true, Shared: a.nb.contents[date], HasPrivate: a.cal.privateDates[date]}
-	if a.nb.privatePage != nil && a.nb.privateDate == date {
-		page.Shared = a.nb.privatePage.Shared
-		page.HasPrivate = page.HasPrivate || a.nb.privatePage.HasPrivate || a.nb.privatePage.Private != ""
-	}
-	a.nb.privatePage, a.nb.privateDate = page, date
+	day := a.days.Day(date)
+	a.nb.privatePage = &PrivatePage{Locked: true, HasPrivate: day.HasPrivate, LoadError: day.PersonalError}
+	a.nb.privateDate = date
 	a.nb.updateViewportContent()
 }
 

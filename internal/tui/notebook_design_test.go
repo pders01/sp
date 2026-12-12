@@ -13,7 +13,7 @@ func TestNotebookBodyUsesOneTwoCellInset(t *testing.T) {
 		n := newNotebookAt([]string{"2026-10-31"}, "2026-10-31")
 		t.Cleanup(n.Close)
 		n.SetThemePref(pref)
-		n.SetContents(map[string]string{"2026-10-31": "BODYCANARY"})
+		n.seedPlaintext(map[string]string{"2026-10-31": "BODYCANARY"})
 		found := false
 		for _, line := range strings.Split(ansi.Strip(n.View()), "\n") {
 			if idx := strings.Index(line, "BODYCANARY"); idx >= 0 {
@@ -33,7 +33,7 @@ func TestNotebookChronologyStripAndBounds(t *testing.T) {
 	n := newNotebookAt([]string{"2026-10-31", "2026-10-27", "2026-11-02", "2026-10-29"}, "2026-10-31")
 	t.Cleanup(n.Close)
 	n.width = 100
-	n.SetContents(map[string]string{"2026-10-31": "Today"})
+	n.seedPlaintext(map[string]string{"2026-10-31": "Today"})
 	for _, key := range []tea.KeyMsg{privacyKey("h"), {Type: tea.KeyLeft}, {Type: tea.KeyLeft}} {
 		n.Update(key)
 	}
@@ -138,13 +138,7 @@ func TestNotebookSharedAppRelockDropsHiddenPrivateProjection(t *testing.T) {
 			t.Fatal("lock left a decrypted display projection")
 		}
 	}
-	for _, cache := range []map[string]string{app.nb.contents, app.nb.sharedContents, app.cal.contents, app.cal.previews} {
-		for _, text := range cache {
-			if strings.Contains(text, "DECRYPTEDCANARY") {
-				t.Fatal("private writing entered public/shared cache")
-			}
-		}
-	}
+	assertIndexExcludes(t, app, "DECRYPTEDCANARY")
 	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	if loads != 2 || app.nb.positions[date] != 19 || !app.nb.privatePage.Locked {
 		t.Fatal("explicit return did not refresh the locked personal note or lost its position")

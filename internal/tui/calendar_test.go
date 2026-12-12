@@ -13,7 +13,7 @@ func TestNewCalendarPopulatesHasData(t *testing.T) {
 	dates := []string{"2024-01-01", "2024-01-02"}
 	cal := NewCalendar(dates)
 	for _, d := range dates {
-		if !cal.hasData[d] {
+		if !cal.HasData(d) {
 			t.Errorf("expected hasData[%q] = true", d)
 		}
 	}
@@ -231,25 +231,25 @@ func TestExtractPreview(t *testing.T) {
 	}
 }
 
-func TestCalendarSetContentsBuildsPreviews(t *testing.T) {
+func TestCalendarDerivesPreviewsFromDays(t *testing.T) {
 	cal := NewCalendar([]string{"2024-03-10"})
-	cal.SetContents(map[string]string{
+	cal.seedPlaintext(map[string]string{
 		"2024-03-10": "# Daily standup\nNotes...",
 		"2024-03-11": "Inline thought",
 	})
 
-	if got := cal.previews["2024-03-10"]; got != "Daily standup" {
+	if got := extractPreview(cal.days.Preview("2024-03-10")); got != "Daily standup" {
 		t.Errorf("preview for 2024-03-10 = %q, want %q", got, "Daily standup")
 	}
-	if got := cal.previews["2024-03-11"]; got != "Inline thought" {
+	if got := extractPreview(cal.days.Preview("2024-03-11")); got != "Inline thought" {
 		t.Errorf("preview for 2024-03-11 = %q, want %q", got, "Inline thought")
 	}
-	if got := cal.contents["2024-03-10"]; got != "# Daily standup\nNotes..." {
+	if got := cal.days.Preview("2024-03-10"); got != "# Daily standup\nNotes..." {
 		t.Errorf("stored content = %q", got)
 	}
-	// SetContents implies hasData when preview non-empty.
-	if !cal.hasData["2024-03-11"] {
-		t.Error("expected hasData[2024-03-11] = true after SetContents")
+	// A plaintext publication implies a saved day.
+	if !cal.HasData("2024-03-11") {
+		t.Error("expected a saved day for 2024-03-11")
 	}
 }
 
@@ -259,7 +259,7 @@ func TestCalendarTooShortViewHidesDocumentPreview(t *testing.T) {
 	cal.height = 18
 	cal.cursor = time.Date(2026, time.July, 18, 0, 0, 0, 0, time.UTC)
 	date := cal.cursor.Format("2006-01-02")
-	cal.SetContents(map[string]string{date: "# Daily standup\nUnique second document line."})
+	cal.seedPlaintext(map[string]string{date: "# Daily standup\nUnique second document line."})
 
 	out := cal.View()
 	if strings.Contains(out, "Unique second document line.") {
@@ -291,7 +291,7 @@ func TestCalendarTallViewStacksDocumentPreview(t *testing.T) {
 	cal.height = 50
 	cal.cursor = time.Date(2026, time.July, 18, 0, 0, 0, 0, time.UTC)
 	date := cal.cursor.Format("2006-01-02")
-	cal.SetContents(map[string]string{date: "First line\nMore document content"})
+	cal.seedPlaintext(map[string]string{date: "First line\nMore document content"})
 
 	out := cal.View()
 	if !strings.Contains(ansi.Strip(out), "More document content") {
@@ -302,7 +302,7 @@ func TestCalendarTallViewStacksDocumentPreview(t *testing.T) {
 func TestCalendarFocusLineIncludesPreview(t *testing.T) {
 	cal := NewCalendar(nil)
 	date := cal.cursor.Format("2006-01-02")
-	cal.SetContents(map[string]string{date: "# Coffee with team"})
+	cal.seedPlaintext(map[string]string{date: "# Coffee with team"})
 
 	if out := cal.focusLine(); !strings.Contains(out, "Coffee with team") {
 		t.Errorf("expected preview in help focus details, got: %q", out)
@@ -318,7 +318,7 @@ func TestCalendarMonthViewShowsAnnotation(t *testing.T) {
 	cal.width = 140
 	cal.height = 40
 	cal.cursor = time.Date(2024, time.March, 15, 0, 0, 0, 0, time.UTC)
-	cal.SetContents(map[string]string{"2024-03-10": "# Sprint kickoff"})
+	cal.seedPlaintext(map[string]string{"2024-03-10": "# Sprint kickoff"})
 
 	out := cal.View()
 	if !strings.Contains(out, "Sprint kickoff") {

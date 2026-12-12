@@ -81,13 +81,7 @@ func TestPrivateReadingPositionSurvivesIntermediateAndFailedLoads(t *testing.T) 
 	if app.nb.viewport.YOffset != 25 {
 		t.Fatal("other private page did not restore its own position")
 	}
-	for _, cache := range []map[string]string{app.nb.contents, app.cal.contents, app.cal.previews} {
-		for _, value := range cache {
-			if strings.Contains(value, "PRIVATE_CANARY") {
-				t.Fatal("position tracking copied private text into public caches")
-			}
-		}
-	}
+	assertIndexExcludes(t, app, "PRIVATE_CANARY")
 }
 
 func TestReadingPositionClampsOnEditsAndResizeAndRemembersTop(t *testing.T) {

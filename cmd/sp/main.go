@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"sort"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/pders01/sp/internal/config"
 	"github.com/pders01/sp/internal/editor"
+	"github.com/pders01/sp/internal/notebook"
 	"github.com/pders01/sp/internal/scratchpad"
 	"github.com/pders01/sp/internal/templates"
 	"github.com/pders01/sp/internal/tui"
@@ -146,59 +146,33 @@ func runApp(mgr *scratchpad.Manager, ed *editor.Editor, icons tui.IconSet, cfg *
 	if len(startup) > 0 {
 		options = startup[0]
 	}
-	private, err := mgr.PrivacyEnabled()
+	days, applied, err := loadAll(mgr)
 	if err != nil {
 		return err
 	}
-	dates, contents, applied, err := loadAll(mgr)
-	if err != nil {
-		return err
-	}
-	cal := tui.NewCalendar(dates)
-	cal.SetIcons(icons)
-	cal.SetThemePref(cfg.UI.Theme)
-	cal.SetContents(contents)
-	if !private {
-		if ed == nil {
-			cal.SetEditorProvider(editor.NewEditor, makeSaver(mgr), makeLoader(mgr))
-		} else {
-			cal.SetEditor(ed, makeSaver(mgr), makeLoader(mgr))
-		}
-	}
-
-	nb := tui.NewNotebook(dates)
-	nb.SetIcons(icons)
-	nb.SetThemePref(cfg.UI.Theme)
-	nb.SetContents(contents)
-	if !private {
-		if ed == nil {
-			nb.SetEditorProvider(editor.NewEditor, makeSaver(mgr), makeLoader(mgr))
-		} else {
-			nb.SetEditor(ed, makeSaver(mgr), makeLoader(mgr))
-		}
-	}
-
+	private := days.Protected()
 	mode := tui.ModeCalendar
 	if notebookFlag && !calendarFlag || options.recovery != nil {
 		mode = tui.ModeNotebook
 	}
-	app := tui.NewApp(cal, nb, mode)
+	app := tui.NewApp(days, mode)
+	cal, nb := app.Views()
+	cal.SetIcons(icons)
+	nb.SetIcons(icons)
+	cal.SetThemePref(cfg.UI.Theme)
+	nb.SetThemePref(cfg.UI.Theme)
 	if private {
 		app.SetPrivacy(makePrivacyHooks(mgr))
 	} else {
-		sharedContents := make(map[string]string, len(dates))
-		personalPresence := make(map[string]bool, len(dates))
-		for _, d := range dates {
-			shared, readErr := mgr.ReadShared(d)
-			if readErr != nil {
-				continue // Legacy loadAll already retains the per-page error preview.
-			}
-			sharedContents[d] = shared.Content
-			personalPresence[d] = shared.HasPrivate
+		save, load := makeSaver(mgr), makeLoader(mgr)
+		if ed == nil {
+			cal.SetEditorProvider(editor.NewEditor, save, load)
+			nb.SetEditorProvider(editor.NewEditor, save, load)
+		} else {
+			cal.SetEditor(ed, save, load)
+			nb.SetEditor(ed, save, load)
 		}
-		app.SetSharedContents(sharedContents)
 		app.SetSharedInspector(makeSharedInspector(mgr))
-		app.SetPersonalPresence(personalPresence)
 	}
 	app.SetTemplateResolver(func() error {
 		definitions, err := templateDefinitions(cfg)
@@ -338,40 +312,52 @@ func makeTemplateApplier(mgr *scratchpad.Manager, definitions []templates.Defini
 	}
 }
 
-// loadAll reads every saved scratchpad and returns dates (descending), their
-// contents, and template metadata used by the chooser.
-func loadAll(mgr *scratchpad.Manager) (dates []string, contents map[string]string, applied map[string][]string, err error) {
+// loadAll builds one saved-day snapshot. Never open personal documents
+// for protected archive previews, even when the session is unlocked.
+func loadAll(mgr *scratchpad.Manager) (*notebook.Index, map[string][]string, error) {
 	private, err := mgr.PrivacyEnabled()
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
-	dates, err = mgr.ListDates()
+	dates, err := mgr.ListDates()
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("failed to list dates: %w", err)
+		return nil, nil, fmt.Errorf("failed to list dates: %w", err)
 	}
-	sort.Sort(sort.Reverse(sort.StringSlice(dates)))
-
-	contents = make(map[string]string, len(dates))
-	applied = make(map[string][]string, len(dates))
-	for _, d := range dates {
-		if private {
-			// Never decrypt the archive for previews, even after unlocking.
-			shared, err := mgr.ReadShared(d)
-			if err != nil {
-				return nil, nil, nil, fmt.Errorf("failed to load shared page %s: %w", d, err)
+	days := notebook.New(dates)
+	applied := make(map[string][]string)
+	if private {
+		days.Protect()
+		inspect := makeSharedInspector(mgr)
+		for _, date := range dates {
+			page, inspectErr := inspect(date)
+			if inspectErr != nil {
+				return nil, nil, fmt.Errorf("failed to load shared page %s: %w", date, inspectErr)
 			}
-			contents[d] = shared.Content
-			continue
+			days.Inspect(date, page, nil)
 		}
-		sp, gerr := mgr.GetByDate(d)
-		if gerr != nil {
-			contents[d] = fmt.Sprintf("Error loading: %v", gerr)
-			continue
-		}
-		contents[d] = sp.Content
-		applied[d] = append([]string(nil), sp.AppliedTemplates...)
+		return days, applied, nil
 	}
-	return dates, contents, applied, nil
+	for _, date := range dates {
+		note, loadErr := mgr.GetByDate(date)
+		if loadErr != nil {
+			// A diagnostic is neither preview Markdown nor an editor baseline.
+			days.PersonalFailure(date)
+			days.Inspect(date, tui.PublicPage{}, loadErr)
+			continue
+		}
+		shared := note.SharedSnapshot()
+		if shared.HasPrivate && !shared.Legacy {
+			// A policy transition during startup must not seed a plaintext
+			// viewer from an encrypted revision, even if a key is available.
+			return nil, nil, scratchpad.ErrPrivacyPolicyChanged
+		}
+		days.Inspect(date, publicPage(shared), nil)
+		if shared.HasPrivate {
+			days.SetPlaintext(date, note.Content)
+			applied[date] = append([]string(nil), note.AppliedTemplates...)
+		}
+	}
+	return days, applied, nil
 }
 
 // editAndSave opens the picked date (or today, when empty) in $EDITOR

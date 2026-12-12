@@ -241,7 +241,7 @@ func TestPrivacySessionRelockSealsDraftAndClearsProjections(t *testing.T) {
 	if strings.Contains(f.app.View(), "PRIVATE") || f.app.privacy.keyHelp != nil || f.app.templateChooser != nil {
 		t.Fatal("relock left private modal/view projections")
 	}
-	if f.app.nb.privatePage.Shared != "public" {
+	if f.app.nb.sharedText(f.app.nb.GetCurrentPage()) != "public" {
 		t.Fatal("relock discarded intentionally shared content")
 	}
 }

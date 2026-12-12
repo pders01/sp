@@ -11,7 +11,7 @@ func (n *Notebook) captureReadingPosition() {
 
 func (n *Notebook) setReadingContent(content string) {
 	date := n.GetCurrentPage()
-	ready := date != ""
+	ready := date != "" && n.days.Day(date).PersonalError == ""
 	if n.privacyEnabled {
 		ready = ready && n.privatePage != nil && n.privateDate == date && n.privatePage.LoadError == "" && !n.privatePage.Locked
 	}

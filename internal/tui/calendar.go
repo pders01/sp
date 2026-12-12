@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/pders01/sp/internal/editor"
+	"github.com/pders01/sp/internal/notebook"
 	"github.com/pders01/sp/internal/scratchpad"
 )
 
@@ -33,9 +34,7 @@ const (
 type Calendar struct {
 	icons              IconSet
 	diagnostics        string
-	hasData            map[string]bool
-	previews           map[string]string
-	contents           map[string]string
+	days               *notebook.Index
 	cursor             time.Time
 	preferredDay       int // Retained across clamped period jumps; zero uses cursor day.
 	today              time.Time
@@ -55,8 +54,6 @@ type Calendar struct {
 	privacyEnabled     bool
 	privacyState       func() string
 	canRelock          bool
-	privateDates       map[string]bool // Public presence only; never private previews.
-	loadErrors         map[string]string
 	onChange           func(date, content string)
 	onLoad             func(date, content string)
 	onRecovery         func(scratchpad.RecoveryReference)
@@ -66,28 +63,19 @@ type Calendar struct {
 	review             *externalDraftReview
 }
 
-// NewCalendar creates a calendar seeded with the given dates as "has data".
-func NewCalendar(dates []string) *Calendar {
-	hasData := make(map[string]bool, len(dates))
-	for _, d := range dates {
-		hasData[d] = true
-	}
+func newCalendar(days *notebook.Index) *Calendar {
 	now := time.Now()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	return &Calendar{
-		icons:        DefaultIconSet(),
-		hasData:      hasData,
-		drafts:       make(map[string]editDoneMsg),
-		previews:     make(map[string]string),
-		contents:     make(map[string]string),
-		privateDates: make(map[string]bool),
-		loadErrors:   make(map[string]string),
-		cursor:       today,
-		today:        today,
-		view:         ViewMonth,
-		width:        80,
-		height:       24,
-		theme:        newThemeWatcher(ThemePrefAuto),
+		icons:  DefaultIconSet(),
+		days:   days,
+		drafts: make(map[string]editDoneMsg),
+		cursor: today,
+		today:  today,
+		view:   ViewMonth,
+		width:  80,
+		height: 24,
+		theme:  newThemeWatcher(ThemePrefAuto),
 	}
 }
 
@@ -109,25 +97,10 @@ func (c *Calendar) SetEditor(ed *editor.Editor, save Saver, load func(date strin
 	c.loader = load
 }
 
-// SetContents stores documents and their short per-day annotations.
-// Dates with non-empty content are also marked as "has data".
-func (c *Calendar) SetContents(contents map[string]string) {
-	c.contents = make(map[string]string, len(contents))
-	c.previews = make(map[string]string, len(contents))
-	for date, body := range contents {
-		c.contents[date] = body
-		preview := extractPreview(body)
-		if preview != "" {
-			c.previews[date] = preview
-			c.hasData[date] = true
-		}
-	}
-}
-
 // extractPreview returns the first non-empty line of body, with leading
 // markdown heading markers stripped.
 func extractPreview(body string) string {
-	for _, line := range strings.Split(body, "\n") {
+	for line := range strings.SplitSeq(body, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -420,13 +393,14 @@ func (c *Calendar) focusLine() string {
 	date := c.cursor.Format("2006-01-02")
 	weekday := c.cursor.Format("Mon")
 	focus := fmt.Sprintf("Focus: %s (%s)", date, weekday)
-	if c.loadErrors[date] != "" {
-		return focus + " — entry unavailable: " + safeMarkdownDisplay(c.loadErrors[date])
+	day := c.days.Day(date)
+	if problem := day.PreviewError(); problem != "" {
+		return focus + " — entry unavailable: " + safeMarkdownDisplay(problem)
 	}
-	if preview, ok := c.previews[date]; ok {
+	if preview := extractPreview(c.days.Preview(date)); preview != "" {
 		return focus + " — " + safeMarkdownDisplay(preview)
 	}
-	if c.privacyEnabled && c.privateDates[date] {
+	if c.privacyEnabled && day.HasPrivate {
 		return focus + " — private note hidden"
 	}
 	return focus
@@ -477,17 +451,18 @@ func (c *Calendar) renderDocumentPreview(width, height int) string {
 	contentWidth := max(width-4, 0)
 	// Only the cached public projection belongs here. Rendering must not call a
 	// loader or decrypt private notes, even when the notebook is unlocked.
-	content := c.contents[date]
+	day := c.days.Day(date)
+	content := c.days.Preview(date)
 	switch {
-	case c.loadErrors[date] != "":
-		content = "  " + p.MutedText.Render(truncate("Entry unavailable: "+oneLine(safeMarkdownDisplay(c.loadErrors[date])), contentWidth))
+	case day.PreviewError() != "":
+		content = "  " + p.MutedText.Render(truncate("Entry unavailable: "+oneLine(safeMarkdownDisplay(day.PreviewError())), contentWidth))
 	case strings.TrimSpace(content) == "":
 		message := "No entry for this day."
-		if c.privacyEnabled && c.privateDates[date] {
+		if c.privacyEnabled && day.HasPrivate {
 			message = "Private note hidden."
-		} else if c.hasData[date] {
+		} else if day.Exists {
 			message = "Entry is empty."
-			if c.privacyEnabled {
+			if !day.HasPrivate {
 				message = "Shared-only entry; no shared content."
 			}
 		}
@@ -579,7 +554,7 @@ func (c *Calendar) renderDayCell(day time.Time, month time.Month, w, h int) stri
 
 	cursorMatch := day.Equal(c.cursor)
 	outOfMonth := day.Month() != month
-	hasData := c.hasData[dateStr]
+	hasData := c.HasData(dateStr)
 	isToday := day.Equal(c.today)
 
 	p := c.theme.Palette()
@@ -610,7 +585,7 @@ func (c *Calendar) renderDayCell(day time.Time, month time.Month, w, h int) stri
 
 	// Compact cells retain their blank separator row, but presence must not
 	// depend on color alone when there is no room for an annotation.
-	if h == minCellHeight && !outOfMonth && (hasData || c.privacyEnabled && c.privateDates[dateStr]) {
+	if h == minCellHeight && !outOfMonth && hasData {
 		rendered += p.MutedText.Render("•")
 	}
 	lines := []string{rendered}
@@ -625,19 +600,20 @@ func (c *Calendar) renderDayCell(day time.Time, month time.Month, w, h int) stri
 }
 
 func (c *Calendar) cellAnnotation(day time.Time, dateStr string, w int) string {
-	if c.loadErrors[dateStr] != "" {
+	entry := c.days.Day(dateStr)
+	if entry.PreviewError() != "" {
 		return c.theme.Palette().MutedText.Render(truncate("unavailable", w))
 	}
-	if preview := c.previews[dateStr]; preview != "" {
+	if preview := extractPreview(c.days.Preview(dateStr)); preview != "" {
 		// Preview text is raw shared/note content, not trusted ANSI. Escape it
 		// before ANSI-aware truncation and application-owned styling.
 		return c.theme.Palette().MutedText.Render(truncate(oneLine(safeMarkdownDisplay(preview)), w))
 	}
-	if c.hasData[dateStr] {
+	if entry.Exists {
 		label := "• entry"
 		if c.privacyEnabled {
 			label = "• shared"
-			if c.privateDates[dateStr] {
+			if entry.HasPrivate {
 				label = "• private"
 			}
 		}
@@ -680,7 +656,7 @@ func (c *Calendar) renderMonthTile(year int, month time.Month, w, h int) string 
 
 	count := 0
 	for d := first; !d.After(last); d = d.AddDate(0, 0, 1) {
-		if c.hasData[d.Format("2006-01-02")] {
+		if c.HasData(d.Format("2006-01-02")) {
 			count++
 		}
 	}
@@ -736,7 +712,7 @@ func (c *Calendar) monthSparkline(first, last time.Time, w int) string {
 		active := false
 		for offset := cell * days / cells; offset < (cell+1)*days/cells; offset++ {
 			date := first.AddDate(0, 0, offset).Format(time.DateOnly)
-			if c.hasData[date] {
+			if c.HasData(date) {
 				active = true
 				break
 			}
@@ -784,9 +760,8 @@ func (c *Calendar) ClearSelection() {
 	c.quitting = false
 }
 
-// HasData reports whether the calendar already tracks the given date.
-// Used by the router so it doesn't re-add a known day to the notebook.
-func (c *Calendar) HasData(date string) bool { return c.hasData[date] }
+// HasData reports persistence, not whether the user visited the date.
+func (c *Calendar) HasData(date string) bool { return c.days.Day(date).Exists }
 
 // SetCursor moves the cursor to the given YYYY-MM-DD date. Bad input
 // is ignored. Used by the router to sync the calendar to wherever the
@@ -801,15 +776,9 @@ func (c *Calendar) SetCursor(date string) {
 	c.view = ViewMonth
 }
 
-// MarkDate ensures the calendar shows the given day as having data and
-// stores its document, so both the cell and preview repaint after an edit.
+// MarkDate publishes a standalone plaintext calendar edit.
 func (c *Calendar) MarkDate(date, content string) {
-	c.hasData[date] = true
-	c.contents[date] = content
-	delete(c.previews, date)
-	if preview := extractPreview(content); preview != "" {
-		c.previews[date] = preview
-	}
+	c.days.SetPlaintext(date, content)
 }
 
 // startEdit suspends the TUI to run the editor on the picked day. Returns

@@ -56,7 +56,7 @@ func TestNotebookFinishEditPersistsChanges(t *testing.T) {
 	pages := []string{"2024-01-01"}
 	nb := NewNotebook(pages)
 	defer nb.Close()
-	nb.SetContents(map[string]string{"2024-01-01": "# Old\n"})
+	nb.seedPlaintext(map[string]string{"2024-01-01": "# Old\n"})
 
 	saved := map[string]string{}
 	nb.save = func(date, original, content string) error {
@@ -81,7 +81,7 @@ func TestNotebookFinishEditPersistsChanges(t *testing.T) {
 	})
 	nb = model.(*Notebook)
 
-	if got := nb.contents["2024-01-01"]; got != "# Updated\n" {
+	if got := nb.days.Plaintext("2024-01-01"); got != "# Updated\n" {
 		t.Errorf("contents not refreshed: %q", got)
 	}
 	if got := saved["2024-01-01"]; got != "# Updated\n" {
@@ -111,7 +111,7 @@ func TestNotebookFinishEditPreservesBufferOnFailure(t *testing.T) {
 
 			nb := NewNotebook([]string{date})
 			defer nb.Close()
-			nb.SetContents(map[string]string{date: "# Old\n"})
+			nb.seedPlaintext(map[string]string{date: "# Old\n"})
 			saveCalls := 0
 			nb.save = func(_, _, _ string) error {
 				saveCalls++
@@ -146,7 +146,7 @@ func TestNotebookFinishEditPreservesBufferOnFailure(t *testing.T) {
 					t.Errorf("recovery content = %q, error = %v", data, err)
 				}
 			}
-			if got := nb.contents[date]; got != "# Old\n" {
+			if got := nb.days.Plaintext(date); got != "# Old\n" {
 				t.Errorf("failed edit changed saved-content cache: %q", got)
 			}
 			wantCalls := 0
@@ -179,7 +179,7 @@ func TestNotebookFinishEditRetriesAfterSaveFailure(t *testing.T) {
 	}
 	nb := NewNotebook([]string{date})
 	defer nb.Close()
-	nb.SetContents(map[string]string{date: "# Old\n"})
+	nb.seedPlaintext(map[string]string{date: "# Old\n"})
 	saveCalls := 0
 	nb.save = func(gotDate, original, content string) error {
 		saveCalls++
@@ -189,7 +189,7 @@ func TestNotebookFinishEditRetriesAfterSaveFailure(t *testing.T) {
 		if gotDate != date || content != "# Updated\n" {
 			t.Errorf("save(%q, %q)", gotDate, content)
 		}
-		if nb.contents[date] != "# Old\n" {
+		if nb.days.Plaintext(date) != "# Old\n" {
 			t.Error("cache updated before successful persistence")
 		}
 		if saveCalls == 1 {
@@ -217,7 +217,7 @@ func TestNotebookFinishEditRetriesAfterSaveFailure(t *testing.T) {
 	if saveCalls != 2 {
 		t.Errorf("retry called saver %d times, want 2", saveCalls)
 	}
-	if nb.contents[date] != "# Updated\n" {
+	if nb.days.Plaintext(date) != "# Updated\n" {
 		t.Error("successful retry did not update cached content")
 	}
 	if cleaned != 1 {
@@ -236,7 +236,7 @@ func TestNotebookFinishEditCleansUnchangedBuffer(t *testing.T) {
 	}
 	nb := NewNotebook([]string{date})
 	defer nb.Close()
-	nb.SetContents(map[string]string{date: "# Old\n"})
+	nb.seedPlaintext(map[string]string{date: "# Old\n"})
 	nb.save = func(_, _, _ string) error {
 		t.Error("unchanged buffer should not be saved")
 		return nil
@@ -263,7 +263,7 @@ func TestNotebookFinishEditSurfacesError(t *testing.T) {
 	pages := []string{"2024-01-01"}
 	nb := NewNotebook(pages)
 	defer nb.Close()
-	nb.SetContents(map[string]string{"2024-01-01": "# Old"})
+	nb.seedPlaintext(map[string]string{"2024-01-01": "# Old"})
 
 	model, _ := nb.Update(editDoneMsg{
 		date: "2024-01-01",
@@ -274,7 +274,7 @@ func TestNotebookFinishEditSurfacesError(t *testing.T) {
 	if nb.theme.StatusText() == "" {
 		t.Error("expected an error banner; got none")
 	}
-	if nb.contents["2024-01-01"] != "# Old" {
+	if nb.days.Plaintext("2024-01-01") != "# Old" {
 		t.Error("content should not have changed on editor error")
 	}
 }
@@ -296,13 +296,13 @@ func TestCalendarFinishEditUpdatesHasData(t *testing.T) {
 	})
 	cal = model.(*Calendar)
 
-	if !cal.hasData["2024-05-04"] {
+	if !cal.HasData("2024-05-04") {
 		t.Error("calendar should mark the date as having data after edit")
 	}
-	if got := cal.previews["2024-05-04"]; got != "New entry" {
+	if got := extractPreview(cal.days.Preview("2024-05-04")); got != "New entry" {
 		t.Errorf("preview = %q, want %q", got, "New entry")
 	}
-	if got := cal.contents["2024-05-04"]; got != "# New entry\n" {
+	if got := cal.days.Preview("2024-05-04"); got != "# New entry\n" {
 		t.Errorf("content = %q, want edited document", got)
 	}
 }
