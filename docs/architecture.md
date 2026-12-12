@@ -116,12 +116,25 @@ ownership so deferred cleanup cannot seal the same draft again.
 
 ### Ownership and transitions
 
-`internal/app/archive.go` builds one `notebook.Index`. For plaintext stores,
-`Scratchpad.SharedSnapshot` supplies presence and shared content from the
-same revision as the personal text. Protected archives use only `ReadShared`,
-even while unlocked. Attaching the views does not inspect the archive again.
-Privacy status, migration checks and orphan-ciphertext detection remain
-separate from building this snapshot.
+`Manager.ReadArchive` checks policy, detects incomplete migration and projects
+each saved day in one pass. It uses the strict privacy date listing, not the
+more permissive `ListDates`. Each bounded read supplies both the policy check
+and the viewer's projection of that revision. Strict JSON validation runs
+once on the bytes; typed decoding still rejects unknown fields. Only a
+legacy schema failure in a plaintext store can become an unavailable day.
+Ambiguous policy, orphan ciphertext, invalid protected records and an
+unfinished privacy reversal fail startup.
+
+The scan checks metadata again before returning. It does not lock writers,
+promise an atomic snapshot across dates, or authorize a later save. Explicit
+privacy status, migration completion and publication retain their own checks.
+A protected scan validates envelopes but never opens them, even if unlocked.
+It reports remaining legacy pages without returning personal text or
+template history. The viewer warns before taking over the terminal.
+
+`internal/app/archive.go` adapts this snapshot into one `notebook.Index`.
+Later public refreshes use `ReadShared`; a plaintext reader needing a full
+record uses `Scratchpad.SharedSnapshot` from the revision it just loaded.
 
 - `Index.Day` reports saved presence, personal presence, shared text and
   independent read failures. An empty shared-only record exists without a
@@ -153,11 +166,15 @@ Markdown and a short shared update per date. Locked fixtures use real note
 encryption and a disposable test key. Setup and key derivation are untimed;
 the OS file cache is not flushed. The operations are measured separately:
 
-- `PrivacyStatus` inspects the archive. The CLI requests it for private stores;
-  the plaintext measurement is for comparison.
+- `PrivacyStatus` measures a separate status request. Private direct editing
+  still requests status; normal viewer startup no longer does.
 - `LoadAll` includes the privacy check, date listing, page reads and sorted
   dates. It does not include subsequent viewer setup. The original viewer
   performed additional archive reads during setup outside this measurement.
+- `ViewerStartup` includes the viewer's policy and migration checks, assembly,
+  first 100 × 32 layout and frame, and cleanup. It excludes process startup,
+  flags, configuration, terminal setup and I/O, and OS theme watchers. Dates
+  start in 2000, so today's initial calendar month is outside the fixture.
 - `CalendarStep` moves between two populated dates in the same month, refreshes
   public data and renders a 100 × 32 frame, without terminal I/O.
 
@@ -178,3 +195,35 @@ and 624 ms locked for `LoadAll` at 5,000 dates; calendar steps across the six
 cases took 1.7–2.1 ms. The archive operations still scale with date count.
 These are short comparison runs, not startup totals or performance thresholds.
 They cannot quantify the benefit of removing reads **outside** the timed loop.
+
+### Viewer startup comparison
+
+Same machine and fixtures, three iterations per case. Times below are
+**ms/op**, before (c9e414f) and after (7e11cc4) combining the scans. Before
+includes the CLI's separate preflight; after includes the equivalent checks
+inside `RunViewer`. To reproduce the subset:
+
+```sh
+go test ./cmd/sp -run '^$' -bench '^BenchmarkArchive$/././^(ViewerStartup|LoadAll|CalendarStep)$' -benchtime=3x -benchmem
+```
+
+| Store | Dates | Calendar before → after | Notebook before → after |
+| --- | ---: | ---: | ---: |
+| Plaintext | 100 | 19.1 → 7.1 | 19.9 → 6.5 |
+| Plaintext | 1,000 | 153.6 → 46.6 | 144.6 → 47.8 |
+| Plaintext | 5,000 | 746.7 → 246.4 | 736.8 → 253.4 |
+| Locked | 100 | 23.7 → 10.2 | 23.9 → 7.3 |
+| Locked | 1,000 | 230.4 → 73.7 | 233.9 → 68.7 |
+| Locked | 5,000 | 1,167.6 → 345.6 | 1,217.8 → 366.8 |
+
+At 5,000 dates, calendar startup allocated 293 → 107 MB/op plaintext and
+627 → 217 MB/op locked. These are cumulative allocations, **not** peak or
+retained memory. Separately, `LoadAll` took 519 → 236 ms plaintext and
+641 → 421 ms locked. Independent short runs vary; do not subtract them to
+estimate setup cost. Calendar steps took 1.6–1.9 ms after the change.
+
+Startup still scales with archive size. Checking only the visible month
+would miss policy hazards elsewhere. The index still holds all shared
+updates and, in plaintext mode, personal documents for previews. Measure
+retained memory on larger synthetic documents before adding eviction and
+reload rules. Rendering remains free of storage reads.

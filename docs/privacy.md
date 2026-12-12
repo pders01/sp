@@ -251,6 +251,12 @@ operations and explicitly reviewed public text, not transcripts or private reads
   remain intact. Other key, storage, save/recovery, and cryptographic
   contracts are unchanged by the redesign; chronology and `c` are the approved
   navigation changes.
+- Calendar and notebook startup inspect every date file for policy and
+  migration problems while building previews. A protected scan warns about
+  remaining plaintext before opening the viewer, but does not show that
+  personal text or its template history. It checks encrypted envelopes
+  without decrypting them. This is not a full integrity check or permission
+  to save: writes check policy again under the store lock.
 - Private previews are not automatically decrypted across the calendar/history.
   Private decryption is lazy for the current page after unlock, not a bulk
   background preload. The calendar and shared reader use the same public day
