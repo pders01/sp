@@ -169,38 +169,32 @@ func (m *Manager) PrivacyEnabled() (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		// Inspect only the outer version/private marker here. Unknown legacy
-		// fields are validated by the requested note operation, not discarded,
-		// and must not prevent initializing a resumable migration.
-		var fields map[string]json.RawMessage
-		if err := strictJSON(data, &fields); err != nil {
+		header, err := inspectRecord(data)
+		if err != nil {
 			return false, err
 		}
-		var version int
-		if raw, ok := fields["version"]; ok {
-			if string(raw) == "null" {
-				return false, fmt.Errorf("inspect %s: invalid scratchpad version", date)
-			}
-			if err := json.Unmarshal(raw, &version); err != nil {
-				return false, fmt.Errorf("inspect %s: %w", date, err)
-			}
-		}
-		if version < 0 || version > 2 {
-			return false, fmt.Errorf("inspect %s: unsupported scratchpad version %d", date, version)
-		}
-		if _, private := fields["private"]; private || version == 2 {
-			// Shared-only v2 pages are safe without metadata, but still need
-			// full validation to distinguish them from an orphan ciphertext.
-			r, err := decodeRecord(data, date)
-			if err != nil {
-				return false, err
-			}
-			if r.Private != nil {
-				return false, errors.New("encrypted scratchpad exists without an active privacy policy; restore metadata or resume sp privacy disable")
-			}
+		if _, err := header.checkPlaintext(date); err != nil {
+			return false, err
 		}
 	}
 	return false, nil
+}
+
+// checkPlaintext returns the decoded shared-only record when a full check is
+// necessary. Leave legacy field validation to the note operation: malformed
+// legacy data must not prevent initializing a resumable migration.
+func (h *recordHeader) checkPlaintext(date string) (*diskRecord, error) {
+	if _, private := h.fields["private"]; !private && (h.version == 0 || h.version == 1) {
+		return nil, nil
+	}
+	r, err := h.decode(date)
+	if err != nil {
+		return nil, fmt.Errorf("inspect %s: %w", date, err)
+	}
+	if r.Private != nil {
+		return nil, errors.New("encrypted scratchpad exists without an active privacy policy; restore metadata or resume sp privacy disable")
+	}
+	return r, nil
 }
 
 // Lock drops the manager's reference to the identity. Go cannot promise secure

@@ -86,7 +86,13 @@ func strictJSON(data []byte, dst any) error {
 	if _, err := dec.Token(); err != io.EOF {
 		return errors.New("trailing JSON data")
 	}
-	dec = json.NewDecoder(bytes.NewReader(data))
+	return decodeValidatedJSON(data, dst)
+}
+
+// Only for the exact bytes already checked by strictJSON. A second typed
+// projection still needs to reject fields unknown to its schema.
+func decodeValidatedJSON(data []byte, dst any) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	return dec.Decode(dst)
 }
@@ -189,16 +195,21 @@ func checkJSONValue(dec *json.Decoder, depth int) error {
 	return err
 }
 
-func decodeRecord(data []byte, date string) (*diskRecord, error) {
+// recordHeader binds format dispatch and typed decoding to the same validated
+// bytes. Plaintext policy can stop here only for unambiguous legacy pages.
+type recordHeader struct {
+	data    []byte
+	fields  map[string]json.RawMessage
+	version int
+}
+
+func inspectRecord(data []byte) (*recordHeader, error) {
 	if len(data) > maxDocumentSize {
 		return nil, errors.New("scratchpad too large")
 	}
 	var fields map[string]json.RawMessage
 	if err := strictJSON(data, &fields); err != nil {
 		return nil, fmt.Errorf("invalid scratchpad: %w", err)
-	}
-	if fields == nil {
-		return nil, errors.New("scratchpad must be an object")
 	}
 	version := 0
 	if raw, ok := fields["version"]; ok {
@@ -209,11 +220,27 @@ func decodeRecord(data []byte, date string) (*diskRecord, error) {
 			return nil, err
 		}
 	}
+	return &recordHeader{data: data, fields: fields, version: version}, nil
+}
+
+func decodeRecord(data []byte, date string) (*diskRecord, error) {
+	header, err := inspectRecord(data)
+	if err != nil {
+		return nil, err
+	}
+	return header.decode(date)
+}
+
+func (h *recordHeader) decode(date string) (*diskRecord, error) {
+	if h.fields == nil {
+		return nil, errors.New("scratchpad must be an object")
+	}
+	fields, version := h.fields, h.version
 	r := &diskRecord{Version: version}
 	switch version {
 	case 0, 1:
 		var legacy legacyDocument
-		if err := strictJSON(data, &legacy); err != nil {
+		if err := decodeValidatedJSON(h.data, &legacy); err != nil {
 			return nil, err
 		}
 		r.Date, r.legacy = legacy.Date, &legacy
@@ -221,7 +248,7 @@ func decodeRecord(data []byte, date string) (*diskRecord, error) {
 			r.Agent = *legacy.Agent
 		}
 	case 2:
-		if err := strictJSON(data, r); err != nil {
+		if err := decodeValidatedJSON(h.data, r); err != nil {
 			return nil, err
 		}
 		if raw, ok := fields["agent"]; !ok || string(raw) == "null" {
