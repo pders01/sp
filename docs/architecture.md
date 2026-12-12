@@ -31,8 +31,10 @@
 template callbacks without starting a terminal. A protected viewer never gets
 an external editor provider. Plaintext readers and external edits share a
 loader that rejects encrypted revisions. Template definitions are resolved
-only on request; the applier checks the startup policy before rendering and
-the store checks it again at publication.
+only on request, independently of saved template history. The applier checks
+the startup policy before rendering and the store checks it again at
+publication. Only a completion matching the live chooser's attempt and date
+can update the index or start an editor.
 
 `app.RunViewer` owns the session, including explicit plaintext recovery review.
 The CLI supplies the terminal runner and report destination. An abnormal return
@@ -67,6 +69,14 @@ viewer. `internal/privateedit` owns the embedded editing workflow;
 `internal/terminal` for transport. The CLI supplies the concrete editor.
 Do not make all editors implement the embedded editor's UI to share save rules.
 
+The CLI selects `OpenBundledUI` through the explicit in-memory path. Test
+adapters use that same admission and ownership flow. The UI accepts input;
+the private workflow only settles snapshots, publishes, recovers and closes.
+Checkpoints never fall back to a finishing save. Native `Run` and `OpenDriver`
+remain gated by `editorsandbox.Require`, which rejects all platforms before
+opening a native editor or preparing private data. An in-process Wasm guest
+is not an OS sandbox or a substitute after failed native admission.
+
 `TestEditorPackageBoundaries` checks direct first-party imports in production
 files of these editor packages, including platform-specific files. It does
 not check transitive dependencies or authorize an editor to receive plaintext.
@@ -99,6 +109,12 @@ The caller still owns the draft and the authority to publish it:
   snapshots and uses a generation-bound publisher. A change of authenticated
   key generation invalidates a prepared save. Its result records **prior**
   publication even if a later retry or cleanup fails.
+- `externalEdits` is shared by the calendar and notebook. It resolves the
+  editor lazily, reloads the personal baseline for each edit and owns failed
+  drafts by date. Each view owns its comparison layout. Missing dependencies
+  leave browsing available; there is no post-viewer editor handoff. Switching
+  to protected mode drops external baselines and comparisons, not recovery
+  files or their report paths.
 - External saves are bound to plaintext. The one-shot editor in
   `cmd/sp/external_edit.go` checks the exact original record revision.
   Inline editing in `internal/app/editors.go` compares reviewed Markdown,
@@ -111,6 +127,58 @@ still seal a draft after relock. `editstate.Recovery` requires a nonempty
 artifact path **and** no error. Report a published path even when directory
 sync fails, but keep the live draft. A successful shutdown handoff releases
 ownership so deferred cleanup cannot seal the same draft again.
+
+## Consolidation review
+
+The six phases moved responsibility rather than shrinking the product.
+The table counts tracked Go lines under `cmd/` and `internal/`, including
+comments and blank lines, with `*_test.go` counted separately. It excludes
+third-party code, JS, Wasm, scripts and generated assets. Use
+`git grep -c '^' <revision> -- 'cmd/*.go' 'internal/*.go'` for per-file counts.
+
+| Measure | Before (9df637d) | After (3d338a2) |
+| --- | ---: | ---: |
+| Production Go lines | 17,935 | 18,037 |
+| Test Go lines | 29,302 | 30,718 |
+| Production files | 117 | 128 |
+| `cmd/sp` production lines | 1,460 | 1,180 |
+| `internal/tui` production lines | 7,570 | 6,894 |
+| `internal/tui/privacy.go` lines | 1,105 | 577 |
+
+The final cleanup removed a net 389 production lines compared with 3ba52a3.
+The more important change is that fewer paths can make the same decision:
+
+- The saved-day index answers presence and preview questions. Opening a
+  reader, editing a note and recording a publication are distinct actions.
+  Debug a stale preview at the snapshot or refresh boundary, not in rendering.
+- Storage decides whether publication is authorized. The common baseline
+  decides what an attempt means for the draft. A controller still owns the
+  draft until release; sharing a UI or a single retry policy would obscure
+  the different editor and recovery guarantees.
+- The application wires the viewer without an interactive terminal. The
+  embedded editor can run without the viewer, and the transport imports
+  neither. The import test guards direct editor dependencies; it does not
+  cover lifecycle behavior. Failure and recovery tests exercise that separately.
+
+### Remaining pressure points
+
+1. **Embedded terminal coordination.** `internal/editorterminal/model.go`
+   combines string-valued phases, job kinds, input ownership and shutdown.
+   A future change to retry or cancellation should first characterize the
+   transitions in `next` and `finished`, especially late receipts and frozen
+   actions. Prefer typed operations there over another generic editor layer.
+2. **Viewer state.** The TUI is still 38% of production Go. The calendar
+   mixes navigation, layout and drawing. The privacy controller still owns
+   prompt input, authentication jobs and session lifetime. Extract a pure
+   layout calculation or prompt transition when changing that behavior;
+   splitting files alone would not narrow the contracts.
+3. **Archive memory.** Startup now inspects each listed record once for the
+   archive, but the index still retains plaintext previews and shared text.
+   The measurements below do not justify a new storage format. Profile
+   retained memory with larger synthetic pages before choosing a cache.
+
+These are maintenance priorities. Headless regression tests do not replace
+interactive platform checks or an independent security review.
 
 ## Viewer state and archive cost
 
