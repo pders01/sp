@@ -23,7 +23,7 @@ func TestViewerDependenciesResolveOnlyForRequestedActions(t *testing.T) {
 		t.Fatal("browsing resolved editor")
 	}
 	app.Update(privacyKey("e"))
-	if calls != 1 || app.IsQuitting() || app.nb.GetSelectedDate() != "" || !strings.Contains(app.nb.theme.StatusText(), "browsing remains available") {
+	if calls != 1 || app.IsQuitting() || !strings.Contains(app.nb.theme.StatusText(), "browsing remains available") {
 		t.Fatal("missing editor exited the viewer")
 	}
 	app.Update(privacyKey("e"))

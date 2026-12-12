@@ -110,44 +110,30 @@ func TestCalendarMonthEnterSelectsDay(t *testing.T) {
 	if cal.quitting {
 		t.Error("plain Enter no longer quits the sub-view; the router pops to notebook")
 	}
-	if cal.IsDirectEdit() {
-		t.Error("plain Enter should drill via notebook, not direct edit")
-	}
 }
 
-func TestCalendarMonthEKeyDirectEdits(t *testing.T) {
-	cal := NewCalendar(nil)
-	want := cal.cursor.Format("2006-01-02")
-
-	for _, key := range []tea.KeyMsg{
-		{Type: tea.KeyRunes, Runes: []rune{'e'}},
-		{Type: tea.KeyRunes, Runes: []rune{'i'}},
-	} {
+func TestCalendarMonthEditUsesCursorWithoutDrilling(t *testing.T) {
+	for _, key := range []tea.KeyMsg{privacyKey("e"), privacyKey("i")} {
 		c := NewCalendar(nil)
-		// No editor wired here — fallback path: state set, router quits.
-		model, _ := c.Update(key)
-		c = model.(*Calendar)
-		if c.GetSelectedDate() != want {
-			t.Errorf("key %v: selected = %q, want %q", key, c.GetSelectedDate(), want)
+		c.SetCursor("2001-02-03")
+		got := recordEditDate(c)
+		c.Update(key)
+		if *got != c.CursorDate() || c.GetSelectedDate() != "" || c.IsQuitting() {
+			t.Fatalf("key %v did not edit the focused calendar date in place", key)
 		}
-		if !c.IsDirectEdit() {
-			t.Errorf("key %v: expected directEdit=true", key)
-		}
-		if !c.quitting {
-			t.Errorf("key %v: expected quitting=true", key)
-		}
+		c.Close()
 	}
-	_ = cal
 }
 
 func TestCalendarYearEKeyIgnored(t *testing.T) {
 	cal := NewCalendar(nil)
 	cal.view = ViewYear
+	got := recordEditDate(cal)
 
 	model, _ := cal.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'e'}})
 	cal = model.(*Calendar)
 
-	if cal.IsDirectEdit() {
+	if *got != "" {
 		t.Error("e in year view should not trigger direct edit")
 	}
 	if cal.quitting {

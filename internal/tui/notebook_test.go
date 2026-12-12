@@ -298,30 +298,16 @@ func TestNotebook_GetCurrentPage(t *testing.T) {
 	assert.Equal(t, "", emptyNotebook.GetCurrentPage())
 }
 
-func TestNotebook_EnterSelectsCurrentPage(t *testing.T) {
-	pages := []string{"2024-01-15", "2024-01-16", "2024-01-17"}
-	nb := NewNotebook(pages)
-	defer nb.Close()
-	// Pages sort descending; current=0 -> 2024-01-17.
-	want := nb.pages[nb.current]
-
-	for _, key := range []tea.KeyMsg{
-		{Type: tea.KeyEnter},
-		{Type: tea.KeyRunes, Runes: []rune{'e'}},
-		{Type: tea.KeyRunes, Runes: []rune{'i'}},
-	} {
-		fresh := NewNotebook(pages)
-		// Without an editor wired the notebook falls back to setting
-		// state and letting the router decide what to do.
-		model, _ := fresh.Update(key)
-		fresh = model.(*Notebook)
-		if fresh.GetSelectedDate() != want {
-			t.Errorf("key %v: selected = %q, want %q", key, fresh.GetSelectedDate(), want)
+func TestNotebookEditUsesCurrentPage(t *testing.T) {
+	for _, key := range []tea.KeyMsg{{Type: tea.KeyEnter}, privacyKey("e"), privacyKey("i")} {
+		nb := NewNotebook([]string{"2024-01-15", "2024-01-16", "2024-01-17"})
+		nb.SetCurrentDate("2024-01-16")
+		got := recordEditDate(nb)
+		nb.Update(key)
+		if *got != "2024-01-16" || nb.IsQuitting() {
+			t.Fatalf("key %v did not edit the current page in place", key)
 		}
-		if !fresh.IsQuitting() {
-			t.Errorf("key %v: expected quitting=true", key)
-		}
-		fresh.Close()
+		nb.Close()
 	}
 }
 

@@ -82,7 +82,7 @@ func TestSharedUpdatesIgnoreEditPublicationAndPastes(t *testing.T) {
 		tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}, Alt: true},
 	} {
 		_, cmd := n.Update(msg)
-		if cmd != nil || !n.sharedActive() || n.IsQuitting() || n.IsPopping() || n.GetSelectedDate() != "" || n.GetCurrentPage() != date {
+		if cmd != nil || !n.sharedActive() || n.IsQuitting() || n.IsPopping() || n.GetCurrentPage() != date {
 			t.Fatalf("shared read-only layer forwarded action: %#v", msg)
 		}
 	}
@@ -151,7 +151,7 @@ func TestSharedHelpNeverProjectsPrivateDiagnosticsAndHardQuit(t *testing.T) {
 			t.Fatal("help did not own quit before underlying view")
 		}
 		n.Update(quit)
-		if !n.IsQuitting() || n.GetSelectedDate() != "" {
+		if !n.IsQuitting() {
 			t.Fatal("ordinary shared view did not honor hard quit")
 		}
 	}

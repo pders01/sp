@@ -3,7 +3,6 @@ package tui
 import (
 	"strings"
 	"testing"
-	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -96,9 +95,10 @@ func TestNotebookEmptyStateOffersCreationWithoutSavingOnOpen(t *testing.T) {
 	if !strings.Contains(app.View(), "create today") {
 		t.Fatal("empty notebook does not offer creation")
 	}
+	got := recordEditDate(app.nb)
 	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if app.nb.GetSelectedDate() != time.Now().Format(time.DateOnly) || !app.IsQuitting() {
-		t.Fatal("unwired creation did not select today for the editor orchestrator")
+	if *got != app.nb.today || app.IsQuitting() {
+		t.Fatal("creation did not request today's note in place")
 	}
 	if len(app.days.Dates()) != 0 {
 		t.Fatal("creation intent was represented as a saved entry")

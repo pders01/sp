@@ -41,7 +41,6 @@ type Calendar struct {
 	today              time.Time
 	view               CalendarView
 	selected           string
-	directEdit         bool
 	quitting           bool
 	width              int
 	height             int
@@ -86,11 +85,6 @@ func (c *Calendar) SetThemePref(pref string) {
 	c.theme.SetPref(pref)
 }
 
-// SetEditor wires the external editor and the save / load callbacks
-// used by the e shortcut. With all three present, e suspends the TUI
-// via tea.ExecProcess, persists changes, and resumes the calendar.
-// With any unset, e falls back to quit-with-direct-edit so the caller
-// can run the editor itself.
 func (c *Calendar) SetEditor(ed *editor.Editor, save Saver, load func(date string) (string, error)) {
 	c.editor = ed
 	c.editorProvider = nil
@@ -221,15 +215,11 @@ func (c *Calendar) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if c.view == ViewYear {
 			return c, nil
 		}
-		date := c.cursor.Format("2006-01-02")
-		if cmd := c.startEdit(date); cmd != nil {
-			return c, cmd
+		cmd := c.startEdit(c.CursorDate())
+		if cmd == nil {
+			c.theme.SetStatus("Editor unavailable; browsing remains available.", 0)
 		}
-		// Fallback: caller wired no editor; signal the orchestrator.
-		c.selected = date
-		c.directEdit = true
-		c.quitting = true
-		return c, nil
+		return c, cmd
 	}
 
 	if c.view == ViewYear {
@@ -751,18 +741,6 @@ func (c *Calendar) CursorDate() string {
 // GetSelectedDate returns the selected date in YYYY-MM-DD form, or empty.
 func (c *Calendar) GetSelectedDate() string { return c.selected }
 
-// IsDirectEdit reports whether the user pressed e/i to skip the
-// notebook drill and jump straight to the editor.
-func (c *Calendar) IsDirectEdit() bool { return c.directEdit }
-
-// ClearSelection wipes drill / direct-edit / quit state so the router
-// can resume the calendar after a notebook pop.
-func (c *Calendar) ClearSelection() {
-	c.selected = ""
-	c.directEdit = false
-	c.quitting = false
-}
-
 // HasData reports persistence, not whether the user visited the date.
 func (c *Calendar) HasData(date string) bool { return c.days.Day(date).Exists }
 
@@ -784,9 +762,6 @@ func (c *Calendar) MarkDate(date, content string) {
 	c.days.SetPlaintext(date, content)
 }
 
-// startEdit suspends the TUI to run the editor on the picked day. Returns
-// nil when no editor is wired or preparation fails (caller falls back to
-// quit-with-direct-edit so the orchestrator can run the editor).
 func (c *Calendar) startEdit(date string) tea.Cmd {
 	if c.editor == nil && c.editorProvider != nil {
 		ed, err := c.editorProvider()

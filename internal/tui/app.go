@@ -132,17 +132,8 @@ func (a *App) updateCalendar(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, tea.Quit
 	}
 	if d := a.cal.GetSelectedDate(); d != "" {
-		// Direct-edit (e key) is handled inline by the calendar via
-		// tea.ExecProcess; the editor wiring runs the saver and clears
-		// state on done. If we still see a directEdit selection here,
-		// no editor was wired — fall through to quit so the bare-flow
-		// orchestrator can run the editor itself.
-		if a.cal.IsDirectEdit() {
-			a.quitting = true
-			return a, tea.Quit
-		}
+		a.cal.selected = ""
 		a.drillToNotebook(d)
-		a.cal.ClearSelection()
 		return a, nil
 	}
 	return a, cmd

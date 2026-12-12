@@ -119,12 +119,13 @@ func TestDatePromptOwnsActionsAndRequiresPhysicalConfirmation(t *testing.T) {
 		t.Fatal("date prompt applied a template")
 		return TemplateApplyResult{}, nil
 	})
+	got := recordEditDate(app.nb)
 	app.Update(privacyKey("d"))
 	for _, text := range []string{"a", "e", "u", "q", "ctrl+c", "enter"} {
 		app.Update(privacyKey(text))
 	}
 	app.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
-	if app.dateJump == nil || app.templateChooser != nil || app.IsQuitting() || app.nb.GetSelectedDate() != "" {
+	if app.dateJump == nil || app.templateChooser != nil || app.IsQuitting() || *got != "" {
 		t.Fatal("date prompt forwarded an underlying action")
 	}
 	app.Update(tea.KeyMsg{Type: tea.KeyCtrlU})

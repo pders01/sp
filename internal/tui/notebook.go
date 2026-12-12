@@ -38,7 +38,6 @@ type Notebook struct {
 	height             int
 	quitting           bool
 	popping            bool
-	selected           string
 	icons              IconSet
 	theme              *themeWatcher
 	editor             *editor.Editor
@@ -87,10 +86,6 @@ func (n *Notebook) SetThemePref(pref string) {
 	n.theme.SetPref(pref)
 }
 
-// SetEditor wires the external editor and a save callback. An optional loader
-// refreshes the note before editing so a stale preview does not seed stale edits.
-// Enter / e / i suspend the TUI via tea.ExecProcess and resume after saving.
-// Without an editor or saver, those keys fall back to quit-with-selected.
 func (n *Notebook) SetEditor(ed *editor.Editor, save Saver, load func(date string) (string, error)) {
 	n.editor = ed
 	n.editorProvider = nil
@@ -155,10 +150,6 @@ func (n *Notebook) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return n, nil
 }
 
-// startEdit prepares the editor command for the given date and asks
-// bubbletea to suspend the TUI while it runs. Returns nil when no
-// editor is wired or preparation fails (the caller falls back to
-// quit-with-selected so the orchestrator can run the editor).
 func (n *Notebook) startEdit(date string) tea.Cmd {
 	if n.sharedActive() {
 		return nil
@@ -236,14 +227,11 @@ func (n *Notebook) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if msg.Type != tea.KeyEnter && (msg.Type != tea.KeyRunes || len(msg.Runes) != 1 || msg.Alt) {
 			return n, nil // Literal key-name text is not an edit/create action.
 		}
-		date := n.editDate()
-		if cmd := n.startEdit(date); cmd != nil {
-			return n, cmd
+		cmd := n.startEdit(n.editDate())
+		if cmd == nil {
+			n.theme.SetStatus("Editor unavailable; browsing remains available.", 0)
 		}
-		// Fallback: caller wired no editor; signal the orchestrator.
-		n.selected = date
-		n.quitting = true
-		return n, nil
+		return n, cmd
 	case "c":
 		n.openShared()
 		return n, nil
@@ -460,12 +448,6 @@ func (n *Notebook) GetCurrentPage() string {
 	return n.pages[n.current]
 }
 
-// GetSelectedDate returns the date the user committed to (Enter/e/i),
-// or empty when the user quit without selecting.
-func (n *Notebook) GetSelectedDate() string {
-	return n.selected
-}
-
 // SetCurrentDate positions the cursor on the given date if present in
 // the page list. No-op when the date is unknown.
 func (n *Notebook) SetCurrentDate(date string) {
@@ -491,12 +473,11 @@ func (n *Notebook) IsQuitting() bool {
 // quits the program in -n mode.
 func (n *Notebook) IsPopping() bool { return n.popping }
 
-// ClearState resets quit / pop / selected so the router can resume the
+// ClearState resets quit / pop so the router can resume the
 // notebook after pulling it back into focus.
 func (n *Notebook) ClearState() {
 	n.quitting = false
 	n.popping = false
-	n.selected = ""
 }
 
 // CurrentContent never substitutes shared updates for personal text.

@@ -8,42 +8,31 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/pders01/sp/internal/editor"
 	"github.com/pders01/sp/internal/editstate"
 )
 
-// fakeEditor satisfies the bits of *editor.Editor we use without
-// actually launching a process. We only exercise the wired-vs-not
-// branching in startEdit; the ExecProcess path needs a real *exec.Cmd
-// and is covered by integration testing through the real binary.
-
-func TestNotebookEnterFallsBackWhenEditorMissing(t *testing.T) {
-	pages := []string{"2024-01-01"}
-	nb := NewNotebook(pages)
-	defer nb.Close()
-
-	model, _ := nb.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	nb = model.(*Notebook)
-
-	if !nb.IsQuitting() {
-		t.Error("Enter without editor should set quitting")
-	}
-	if nb.GetSelectedDate() == "" {
-		t.Error("Enter without editor should set selected")
-	}
+// Stop at the live read: these routing tests must not create an editor buffer.
+func recordEditDate(view interface {
+	SetEditor(*editor.Editor, Saver, func(string) (string, error))
+}) *string {
+	var got string
+	view.SetEditor(&editor.Editor{}, func(string, string, string) error { return nil }, func(date string) (string, error) {
+		got = date
+		return "", errors.New("stop before editor preparation")
+	})
+	return &got
 }
 
-func TestCalendarEFallsBackWhenEditorMissing(t *testing.T) {
-	cal := NewCalendar(nil)
-	defer cal.Close()
-
-	model, _ := cal.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'e'}})
-	cal = model.(*Calendar)
-
-	if !cal.IsDirectEdit() {
-		t.Error("e without editor should set directEdit")
-	}
-	if !cal.quitting {
-		t.Error("e without editor should set quitting")
+func TestMissingEditorKeepsViewerOpen(t *testing.T) {
+	for _, mode := range []AppMode{ModeCalendar, ModeNotebook} {
+		app := testViewer([]string{"2000-01-01"}, mode)
+		app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+		app.Update(privacyKey("e"))
+		if app.Mode() != mode || app.IsQuitting() || !strings.Contains(app.View(), "Editor unavailable") {
+			t.Fatal("an unwired edit should leave browsing available")
+		}
+		app.Close()
 	}
 }
 
