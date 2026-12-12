@@ -297,52 +297,30 @@ func (a *App) finishPrivateUnlock(err error) tea.Cmd {
 	return nil
 }
 
-// App routes session events once, before chooser and editor shortcuts.
-// Read-only help/review and the editor's find field own their keys.
-func (a *App) updatePrivacySession(msg tea.Msg) (bool, tea.Cmd) {
+func (a *App) updatePrivacySession(msg tea.Msg) tea.Cmd {
 	p := a.privacy
 	if p == nil {
-		return false, nil
+		return nil
 	}
 	if result, ok := msg.(privateUnlockedMsg); ok {
 		if p.closed || p.job != result.job || result.job == nil {
-			return true, nil
+			return nil
 		}
 		cancelled := p.job.cancelRequested
 		p.job = nil
 		if cancelled {
-			return true, a.lockPrivacy()
+			return a.lockPrivacy()
 		}
-		return true, a.finishPrivateUnlock(result.err)
+		return a.finishPrivateUnlock(result.err)
 	}
 	if tick, ok := msg.(privateUnlockTickMsg); ok {
 		if !p.closed && p.job != nil && p.job == tick.job {
 			p.job.frame++
-			return true, privateUnlockTick(p.job)
+			return privateUnlockTick(p.job)
 		}
-		return true, nil
+		return nil
 	}
-	if p.closed {
-		return true, nil
-	}
-	if p.job != nil {
-		if key, ok := msg.(tea.KeyMsg); ok && (key.Type == tea.KeyEsc || key.Type == tea.KeyCtrlC || key.Type == tea.KeyCtrlL) {
-			p.job.cancelRequested = true
-			p.clearIntent()
-		}
-		return true, nil
-	}
-	key, ok := msg.(tea.KeyMsg)
-	if !ok || key.Type != tea.KeyCtrlL || key.Alt {
-		return false, nil
-	}
-	if p.keyHelp != nil || (p.editor != nil && (p.editor.keyHelp != nil || p.editor.review != nil || p.editor.input.Finding())) ||
-		a.cal.keyHelp != nil || a.cal.review != nil || a.nb.keyHelp != nil || a.nb.review != nil ||
-		(a.nb.sharedActive() && a.nb.shared.help != nil) ||
-		(a.templateChooser != nil && a.templateChooser.keyHelp != nil) {
-		return false, nil
-	}
-	return true, a.lockPrivacy()
+	return nil
 }
 
 // releasePrivateDraft is only for terminal transitions (lock, replacement
@@ -447,186 +425,184 @@ func (p *privacyState) resize(width, height int) {
 	}
 }
 
-// updatePrivacy handles only privacy-specific keys and modal UI. Returning
-// handled=false delegates normal navigation to the existing router.
-func (a *App) updatePrivacy(msg tea.Msg) (handled bool, cmd tea.Cmd) {
+func (a *App) updateWriter(msg tea.Msg) tea.Cmd {
 	p := a.privacy
-	if p == nil {
-		return false, nil
+	e := p.editor
+	_, cmd := e.Update(msg)
+	if _, interrupted := msg.(privateEditorInterruptedMsg); interrupted && !e.done {
+		return a.waitSignal
 	}
-	if p.editor != nil {
-		e := p.editor
-		_, cmd = e.Update(msg)
-		if _, interrupted := msg.(privateEditorInterruptedMsg); interrupted && !e.done {
-			return true, a.waitSignal
-		}
-		if e.published {
-			a.noteChanged(e.date, "")
-		}
-		if e.done {
-			if errors.Is(e.err, ErrPrivateEditorInterrupted) {
-				// The editor has already sealed any changed draft. Do not
-				// resume browsing or try to seal it again during Close.
-				p.editor = nil
-				a.quitting = true
-				return true, tea.Interrupt
-			}
-			switch {
-			case e.err != nil:
-				a.setPrivacyStatus(e.err.Error())
-			case e.outcome == editSaved:
-				a.setPrivacyStatus("Private note saved.")
-			case e.outcome == editCancelled:
-				a.setPrivacyStatus("Edit cancelled. No changes.")
-			default:
-				a.setPrivacyStatus("No changes to save.")
-			}
+	if e.published {
+		a.noteChanged(e.date, "")
+	}
+	if e.done {
+		if errors.Is(e.err, ErrPrivateEditorInterrupted) {
+			// The editor has already sealed any changed draft. Do not
+			// resume browsing or try to seal it again during Close.
 			p.editor = nil
-			if !e.published {
-				a.refreshPrivatePage()
-			}
-			return true, nil
+			a.quitting = true
+			return tea.Interrupt
 		}
-		return true, cmd
+		switch {
+		case e.err != nil:
+			a.setPrivacyStatus(e.err.Error())
+		case e.outcome == editSaved:
+			a.setPrivacyStatus("Private note saved.")
+		case e.outcome == editCancelled:
+			a.setPrivacyStatus("Edit cancelled. No changes.")
+		default:
+			a.setPrivacyStatus("No changes to save.")
+		}
+		p.editor = nil
+		if !e.published {
+			a.refreshPrivatePage()
+		}
+		return nil
 	}
-	if p.prompt != nil {
-		if p.keyHelp != nil {
-			if key, ok := msg.(tea.KeyMsg); ok && p.keyHelp.update(key) {
-				p.keyHelp = nil
-				return true, textinput.Blink
-			}
-			return true, nil
+	return cmd
+}
+
+func (a *App) updateUnlock(msg tea.Msg) tea.Cmd {
+	p := a.privacy
+	if p.job != nil {
+		if key, ok := msg.(tea.KeyMsg); ok && (key.Type == tea.KeyEsc || key.Type == tea.KeyCtrlC || key.Type == tea.KeyCtrlL) {
+			p.job.cancelRequested = true
+			p.clearIntent()
 		}
-		if key, ok := msg.(tea.KeyMsg); ok {
-			switch key.Type {
-			case tea.KeyF1:
-				details := p.promptErr
-				if details == "" {
-					details = p.unlockFailure
-				}
-				details += "\nUnlock lasts for this process. Do not enter the passphrase into an agent chat."
-				if p.standaloneUnlock {
-					details += "\nEscape or an empty submission cancels this operation without loading a note."
-				}
-				p.keyHelp = newKeyHelp(a.unlockTitle(), unlockBindings(), details, a.nb.width, a.nb.height)
-				return true, nil
-			case tea.KeyEsc, tea.KeyCtrlC:
-				p.prompt.SetValue("")
-				p.prompt = nil
-				p.clearIntent()
-				p.promptErr, p.unlockFailure, p.promptInvalid = "", "", false
-				return true, nil
-			case tea.KeySpace:
-				p.insertPassphrase(" ")
-				return true, nil
-			case tea.KeyEnter:
-				_, _, minimum := a.unlockLayout()
-				if a.nb.width < 24 || a.nb.height < minimum {
-					return true, nil
-				}
-				secret := []byte(p.prompt.Value())
-				p.prompt.SetValue("")
-				invalid := p.promptInvalid
-				p.promptInvalid = false
-				if invalid || len(secret) == 0 || len(secret) > 4096 || !validPrivatePassphrase(string(secret)) {
-					clear(secret)
-					p.promptErr = "Passphrase must contain 1 to 4096 bytes of single-line UTF-8 without controls; invalid input cleared."
-					return true, nil
-				}
-				if p.hooks.Unlock == nil {
-					clear(secret)
-					p.promptErr = "Unlock is unavailable."
-					return true, nil
-				}
-				if p.hooks.AsyncUnlock {
-					if p.hooks.Lock == nil {
-						clear(secret)
-						p.promptErr = "Async unlock requires a session lock hook."
-						return true, nil
-					}
-					return true, a.launchPrivateUnlock(secret)
-				}
-				err := p.hooks.Unlock(secret)
-				clear(secret)
-				return true, a.finishPrivateUnlock(err)
-			}
-			if key.Type == tea.KeyRunes {
-				for _, r := range key.Runes {
-					if !utf8.ValidRune(r) {
-						p.promptInvalid = true
-						return true, nil
-					}
-				}
-				p.insertPassphrase(string(key.Runes))
-				return true, nil
-			}
+		return nil
+	}
+	if p.keyHelp != nil {
+		if key, ok := msg.(tea.KeyMsg); ok && p.keyHelp.update(key) {
+			p.keyHelp = nil
+			return textinput.Blink
 		}
-		if text, ok := terminal.LiteralPaste(msg); ok {
-			p.insertPassphrase(text)
-			return true, nil
-		}
-		// Editing keys must never change password echo mode.
-		p.prompt.EchoMode = textinput.EchoPassword
-		*p.prompt, cmd = p.prompt.Update(msg)
-		p.prompt.EchoMode = textinput.EchoPassword
-		return true, cmd
+		return nil
+	}
+	if reason, bad := terminal.Rejection(msg); bad {
+		p.promptInvalid = true
+		p.promptErr = "Input rejected: " + reason
+		return nil
 	}
 	if key, ok := msg.(tea.KeyMsg); ok {
-		// Only single-rune navigation shortcuts and a physical Enter belong
-		// to this router; batched text spelling a key name is not a key.
-		shortcut := ""
-		if key.Type == tea.KeyEnter {
-			shortcut = "enter"
-		} else if key.Type == tea.KeyRunes && len(key.Runes) == 1 && !key.Alt {
-			shortcut = string(key.Runes)
+		switch key.Type {
+		case tea.KeyF1:
+			details := p.promptErr
+			if details == "" {
+				details = p.unlockFailure
+			}
+			details += "\nUnlock lasts for this process. Do not enter the passphrase into an agent chat."
+			if p.standaloneUnlock {
+				details += "\nEscape or an empty submission cancels this operation without loading a note."
+			}
+			p.keyHelp = newKeyHelp(a.unlockTitle(), unlockBindings(), details, a.nb.width, a.nb.height)
+			return nil
+		case tea.KeyEsc, tea.KeyCtrlC:
+			p.prompt.SetValue("")
+			p.prompt = nil
+			p.clearIntent()
+			p.promptErr, p.unlockFailure, p.promptInvalid = "", "", false
+			return nil
+		case tea.KeySpace:
+			p.insertPassphrase(" ")
+			return nil
+		case tea.KeyEnter:
+			_, _, minimum := a.unlockLayout()
+			if a.nb.width < 24 || a.nb.height < minimum {
+				return nil
+			}
+			secret := []byte(p.prompt.Value())
+			p.prompt.SetValue("")
+			invalid := p.promptInvalid
+			p.promptInvalid = false
+			if invalid || len(secret) == 0 || len(secret) > 4096 || !validPrivatePassphrase(string(secret)) {
+				clear(secret)
+				p.promptErr = "Passphrase must contain 1 to 4096 bytes of single-line UTF-8 without controls; invalid input cleared."
+				return nil
+			}
+			if p.hooks.Unlock == nil {
+				clear(secret)
+				p.promptErr = "Unlock is unavailable."
+				return nil
+			}
+			if p.hooks.AsyncUnlock {
+				if p.hooks.Lock == nil {
+					clear(secret)
+					p.promptErr = "Async unlock requires a session lock hook."
+					return nil
+				}
+				return a.launchPrivateUnlock(secret)
+			}
+			err := p.hooks.Unlock(secret)
+			clear(secret)
+			return a.finishPrivateUnlock(err)
 		}
-		switch shortcut {
-		case "u":
+		if key.Type == tea.KeyRunes {
+			for _, r := range key.Runes {
+				if !utf8.ValidRune(r) {
+					p.promptInvalid = true
+					return nil
+				}
+			}
+			p.insertPassphrase(string(key.Runes))
+			return nil
+		}
+	}
+	if text, ok := terminal.LiteralPaste(msg); ok {
+		p.insertPassphrase(text)
+		return nil
+	}
+	// Editing keys must never change password echo mode.
+	p.prompt.EchoMode = textinput.EchoPassword
+	var cmd tea.Cmd
+	*p.prompt, cmd = p.prompt.Update(msg)
+	p.prompt.EchoMode = textinput.EchoPassword
+	return cmd
+}
+
+func (a *App) privateShortcut(key tea.KeyMsg) (bool, tea.Cmd) {
+	p := a.privacy
+	// Only single-rune navigation shortcuts and a physical Enter belong
+	// to this router; batched text spelling a key name is not a key.
+	shortcut := ""
+	if key.Type == tea.KeyEnter {
+		shortcut = "enter"
+	} else if key.Type == tea.KeyRunes && len(key.Runes) == 1 && !key.Alt {
+		shortcut = string(key.Runes)
+	}
+	switch shortcut {
+	case "u":
+		return true, a.startUnlock()
+	case "enter", "e", "i":
+		if a.mode == ModeNotebook || (shortcut != "enter" && a.cal.view == ViewMonth) {
+			date := a.privateDate()
+			if a.mode == ModeNotebook {
+				date = a.nb.editDate()
+			}
+			return true, a.startPrivateEdit(date)
+		}
+	case "a":
+		if p.hooks.IsUnlocked == nil || !p.hooks.IsUnlocked() {
+			p.templateAfter = a.privateDate()
 			return true, a.startUnlock()
-		case "enter", "e", "i":
-			if a.mode == ModeNotebook || (shortcut != "enter" && a.cal.view == ViewMonth) {
-				date := a.privateDate()
-				if a.mode == ModeNotebook {
-					date = a.nb.editDate()
-				}
-				return true, a.startPrivateEdit(date)
+		}
+		if p.hooks.Load != nil {
+			page, err := p.hooks.Load(a.privateDate())
+			if err != nil {
+				a.setPrivacyStatus("Cannot load private template metadata: " + err.Error())
+				return true, nil
 			}
-		case "a":
-			if p.hooks.IsUnlocked == nil || !p.hooks.IsUnlocked() {
-				p.templateAfter = a.privateDate()
-				return true, a.startUnlock()
+			if page.Locked {
+				a.setPrivacyStatus("Private template metadata is locked; unlock and retry templates.")
+				return true, nil
 			}
-			if p.hooks.Load != nil {
-				page, err := p.hooks.Load(a.privateDate())
-				if err != nil {
-					a.setPrivacyStatus("Cannot load private template metadata: " + err.Error())
-					return true, nil
-				}
-				if page.Locked {
-					a.setPrivacyStatus("Private template metadata is locked; unlock and retry templates.")
-					return true, nil
-				}
-				a.setApplied(a.privateDate(), page.Applied)
-			}
+			a.setApplied(a.privateDate(), page.Applied)
 		}
 	}
 	return false, nil
 }
 
-func (a *App) privacyView() (string, bool) {
-	if a.privacy == nil {
-		return "", false
-	}
-	if a.privacy.closed {
-		p := a.nb.theme.Palette()
-		footer := p.MutedText.Render("Keep recovery information before closing this terminal.")
-		return screenView("Session closed", "Decrypted views are hidden.", "\n  Review reported recovery errors before terminating the process.", footer, p, a.nb.width, a.nb.height), true
-	}
-	if a.privacy.editor != nil {
-		return a.privacy.editor.View(), true
-	}
-	if a.privacy.prompt != nil {
-		return a.unlockView(), true
-	}
-	return "", false
+func (a *App) closedView() string {
+	p := a.nb.theme.Palette()
+	footer := p.MutedText.Render("Keep recovery information before closing this terminal.")
+	return screenView("Session closed", "Decrypted views are hidden.", "\n  Review reported recovery errors before terminating the process.", footer, p, a.nb.width, a.nb.height)
 }

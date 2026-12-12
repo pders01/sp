@@ -142,6 +142,21 @@ func (e *privateEditor) recovery() (string, error) {
 	return receipt.Path, err
 }
 
+// rejectTerminalInput must precede the writer's key dispatch. Like paste,
+// rejections in a read-only help/review context do not mutate the hidden draft.
+func (e *privateEditor) rejectTerminalInput(msg tea.Msg) bool {
+	rejected, ok := terminal.Rejection(msg)
+	if !ok {
+		return false
+	}
+	if e.keyHelp == nil && e.review == nil {
+		e.input.err = rejected
+		e.setNotice(writerMessage, rejected)
+		e.confirm = false
+	}
+	return true
+}
+
 func (e *privateEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if e.done {
 		return e, nil

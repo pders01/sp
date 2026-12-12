@@ -120,93 +120,6 @@ func (a *App) resize(size tea.WindowSizeMsg) {
 	}
 }
 
-// Update routes the message to the active view, then inspects the
-// view's state machine for drill / pop / quit signals and reacts.
-func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if a.quitting {
-		return a, nil
-	}
-	if handled, cmd := a.routeTerminalInput(msg); handled {
-		return a, cmd
-	}
-	switch event := msg.(type) {
-	case themeChangedMsg:
-		return a.appearanceChanged()
-	case tea.WindowSizeMsg:
-		a.resize(event)
-		return a, nil
-	}
-	if _, key := msg.(tea.KeyMsg); key && a.dateJump != nil {
-		return a.updateDateJump(msg)
-	}
-	if handled, cmd := a.updatePrivacySession(msg); handled {
-		return a, cmd
-	}
-	if key, ok := msg.(tea.KeyMsg); ok && key.Type == tea.KeyCtrlT && a.privacy != nil && a.privacy.editor != nil {
-		e := a.privacy.editor
-		if e.keyHelp == nil && e.review == nil && !e.input.Finding() {
-			a.cycleAppearance()
-			return a, nil
-		}
-	}
-	// Shared updates are a read-only secondary context, not an editing route.
-	// Give it keys before unlock/edit/template/date shortcuts can see them.
-	if a.mode == ModeNotebook && a.nb.sharedActive() {
-		if key, ok := msg.(tea.KeyMsg); ok {
-			if key.Type == tea.KeyCtrlT && a.nb.keyHelp == nil && a.nb.shared.help == nil {
-				a.cycleAppearance()
-				return a, nil
-			}
-			return a.updateNotebook(msg)
-		}
-	}
-	// Read-only help must own its keys before privacy shortcuts or the
-	// application-level template shortcut can act on the underlying view.
-	if _, key := msg.(tea.KeyMsg); key && a.templateChooser == nil &&
-		(a.privacy == nil || (a.privacy.editor == nil && a.privacy.prompt == nil)) {
-		if a.mode == ModeCalendar && (a.cal.keyHelp != nil || a.cal.review != nil) {
-			return a.updateCalendar(msg)
-		}
-		if a.mode == ModeNotebook && (a.nb.keyHelp != nil || a.nb.review != nil) {
-			return a.updateNotebook(msg)
-		}
-	}
-	if a.privacy != nil && a.templateChooser == nil {
-		if handled, cmd := a.updatePrivacy(msg); handled {
-			return a, cmd
-		}
-	}
-	if applied, ok := msg.(templateAppliedMsg); ok {
-		return a.finishTemplateApply(applied)
-	}
-	if a.templateChooser != nil {
-		return a.updateTemplateChooser(msg)
-	}
-	if key, ok := msg.(tea.KeyMsg); ok && key.Type == tea.KeyCtrlT {
-		a.cycleAppearance()
-		return a, nil
-	}
-	if key, ok := msg.(tea.KeyMsg); ok && key.Type == tea.KeyRunes && !key.Alt && len(key.Runes) == 1 && key.Runes[0] == 'd' {
-		current := a.privateDate()
-		if current == "" {
-			current = a.nb.today
-		}
-		a.dateJump = newDateJumpPrompt(current, a.cal.width, a.cal.height)
-		return a, nil
-	}
-	if key, ok := msg.(tea.KeyMsg); ok && key.String() == "a" && a.openTemplateChooser() {
-		return a, nil
-	}
-
-	switch a.mode {
-	case ModeCalendar:
-		return a.updateCalendar(msg)
-	case ModeNotebook:
-		return a.updateNotebook(msg)
-	}
-	return a, nil
-}
-
 func (a *App) updateCalendar(msg tea.Msg) (tea.Model, tea.Cmd) {
 	previous := a.cal.CursorDate()
 	_, cmd := a.cal.Update(msg)
@@ -288,17 +201,20 @@ func (a *App) View() string {
 	if a.quitting {
 		return ""
 	}
-	if a.dateJump != nil {
+	switch a.focus().owner {
+	case closedOwner:
+		return a.closedView()
+	case dateOwner:
 		palette := a.cal.theme.Palette()
 		if a.mode == ModeNotebook {
 			palette = a.nb.theme.Palette()
 		}
 		return a.dateJump.view(palette)
-	}
-	if view, active := a.privacyView(); active {
-		return view
-	}
-	if a.templateChooser != nil {
+	case writerOwner:
+		return a.privacy.editor.View()
+	case unlockOwner:
+		return a.unlockView()
+	case templatesOwner:
 		return a.renderTemplateChooser()
 	}
 	switch a.mode {

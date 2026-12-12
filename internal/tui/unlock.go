@@ -78,14 +78,11 @@ func (s *unlockScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return s, nil
 	}
 	p := s.app.privacy
-	if handled, cmd := s.app.routeTerminalInput(msg); handled {
-		return s, cmd
-	}
 	if _, interrupted := msg.(unlockInterruptedMsg); interrupted {
 		p.keyHelp = nil
 		msg = tea.KeyMsg{Type: tea.KeyCtrlC}
 	}
-	if key, ok := msg.(tea.KeyMsg); ok && key.Type == tea.KeyEnter && p.prompt != nil && p.keyHelp == nil && p.job == nil && !p.promptInvalid && p.prompt.Value() == "" {
+	if key, ok := msg.(tea.KeyMsg); ok && !key.Paste && key.Type == tea.KeyEnter && p.prompt != nil && p.keyHelp == nil && p.job == nil && !p.promptInvalid && p.prompt.Value() == "" {
 		// Preserve the CLI's empty-input cancellation; never reinterpret a
 		// rejected paste as an empty secret or bypass the busy-job wait.
 		msg = tea.KeyMsg{Type: tea.KeyEsc}
