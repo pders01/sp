@@ -62,7 +62,14 @@ func (r Retention) NeedsConfirmation() bool {
 	return r.Editor.LatestUnknown || r.Editor.Candidate != nil || b.Pending(r.Editor.Mirror.Text)
 }
 
-type editor = editorcore.Document
+// The workflow settles and releases snapshots. Only the UI accepts input.
+type editor interface {
+	Retained() editorcore.Retention
+	Resolve(context.Context) (editorcore.Snapshot, error)
+	Freeze(context.Context) (editorcore.Snapshot, error)
+	Close(context.Context, editorcore.Snapshot) error
+	Discard(context.Context, bool) (editorcore.Retention, error)
+}
 
 type store interface {
 	save(original, content string) error
@@ -74,7 +81,7 @@ type sealed struct {
 	artifact RecoveryArtifact
 }
 
-type Workflow struct {
+type workflow struct {
 	gate        chan struct{}
 	mu          sync.Mutex
 	editor      editor
@@ -89,14 +96,14 @@ type Workflow struct {
 	terminalErr error
 }
 
-func newWorkflow(e editor, s store, baseline string) *Workflow {
+func newWorkflow(e editor, s store, baseline string) *workflow {
 	r := e.Retained()
-	return &Workflow{gate: make(chan struct{}, 1), editor: e, store: s,
+	return &workflow{gate: make(chan struct{}, 1), editor: e, store: s,
 		date: r.Mirror.DocumentID, generation: r.Mirror.SessionID, baseline: editstate.Baseline{Text: baseline},
 		result: Result{Disposition: Active, Closed: r.Closed}}
 }
 
-func (w *Workflow) enter(ctx context.Context) (func(), error) {
+func (w *workflow) enter(ctx context.Context) (func(), error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -114,7 +121,7 @@ func (w *Workflow) enter(ctx context.Context) (func(), error) {
 
 // Retained does not query the editor. Its snapshots remain available after
 // failure/close; this does not promise that an unknown mirror is the latest text.
-func (w *Workflow) Retained() Retention {
+func (w *workflow) Retained() Retention {
 	w.mu.Lock()
 	r := Retention{Baseline: w.baseline.Text, Result: w.outcomeLocked(), OpenErr: w.openErr}
 	w.mu.Unlock()
@@ -123,7 +130,7 @@ func (w *Workflow) Retained() Retention {
 	return r
 }
 
-func (w *Workflow) outcome() Result {
+func (w *workflow) outcome() Result {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.outcomeLocked()
@@ -131,14 +138,14 @@ func (w *Workflow) outcome() Result {
 
 // Keep the comparison text and its durability flag in one place. Expose
 // the flag, but never the private text, through the public operation result.
-func (w *Workflow) outcomeLocked() Result {
+func (w *workflow) outcomeLocked() Result {
 	r := w.result
 	r.DurabilityUnconfirmed = w.baseline.Unconfirmed
 	r.Recoveries = append([]RecoveryArtifact(nil), r.Recoveries...)
 	return r
 }
 
-func (w *Workflow) terminal(intent Disposition) (bool, error) {
+func (w *workflow) terminal(intent Disposition) (bool, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.result.Disposition == Active {
@@ -150,59 +157,28 @@ func (w *Workflow) terminal(intent Disposition) (bool, error) {
 	return true, w.terminalErr
 }
 
-// Set is a parent-owned synthetic document operation, not UI input.
-// Frozen sessions deliberately support retry/cancel, not implicit resume.
-func (w *Workflow) Set(ctx context.Context, base editorcore.Snapshot, text string) (editorcore.Snapshot, error) {
-	leave, err := w.enter(ctx)
-	if err != nil {
-		return editorcore.Snapshot{}, failure("edit", err)
-	}
-	defer leave()
-	if done, _ := w.terminal(Active); done {
-		return w.editor.Retained().Mirror, ErrFinalized
-	}
-	if w.openErr != nil {
-		return w.editor.Retained().Mirror, w.openErr
-	}
-	snapshot, err := w.editor.Set(ctx, base, text)
-	return snapshot, failure("edit", err)
-}
-
-func (w *Workflow) Get(ctx context.Context) (editorcore.Snapshot, error) {
-	return w.query(ctx, false)
-}
-
 // Resolve settles the same timed-out editor request; it never republishes data.
-func (w *Workflow) Resolve(ctx context.Context) (editorcore.Snapshot, error) {
-	return w.query(ctx, true)
-}
-
-func (w *Workflow) query(ctx context.Context, resolve bool) (editorcore.Snapshot, error) {
+func (w *workflow) Resolve(ctx context.Context) error {
 	leave, err := w.enter(ctx)
 	if err != nil {
-		return editorcore.Snapshot{}, failure("edit", err)
+		return failure("edit", err)
 	}
 	defer leave()
 	if done, _ := w.terminal(Active); done {
-		return w.editor.Retained().Mirror, ErrFinalized
+		return ErrFinalized
 	}
 	if w.openErr != nil {
-		return w.editor.Retained().Mirror, w.openErr
+		return w.openErr
 	}
-	var snapshot editorcore.Snapshot
-	if resolve {
-		snapshot, err = w.editor.Resolve(ctx)
-	} else {
-		snapshot, err = w.editor.Get(ctx)
-	}
-	return snapshot, failure("edit", err)
+	_, err = w.editor.Resolve(ctx)
+	return failure("edit", err)
 }
 
-func (w *Workflow) own(snapshot editorcore.Snapshot) bool {
+func (w *workflow) own(snapshot editorcore.Snapshot) bool {
 	return snapshot.DocumentID == w.date && snapshot.SessionID == w.generation
 }
 
-func (w *Workflow) freeze(ctx context.Context) (editorcore.Snapshot, error) {
+func (w *workflow) freeze(ctx context.Context) (editorcore.Snapshot, error) {
 	if w.openErr != nil {
 		return editorcore.Snapshot{}, w.openErr
 	}
@@ -233,7 +209,7 @@ func (w *Workflow) freeze(ctx context.Context) (editorcore.Snapshot, error) {
 // Finish performs at most one synchronous policy/revision-checked publication
 // attempt. An unconfirmed publication advances Baseline but does NOT close.
 // Retry explicitly republishes against that advanced baseline; no blind retry.
-func (w *Workflow) Finish(ctx context.Context) (Result, error) {
+func (w *workflow) Finish(ctx context.Context) (Result, error) {
 	leave, err := w.enter(ctx)
 	if err != nil {
 		return w.outcome(), failure("finish", err)
@@ -254,7 +230,7 @@ func (w *Workflow) Finish(ctx context.Context) (Result, error) {
 
 // checkpoint publishes only the exact already-frozen action authorized by the
 // embedded owner. It neither releases the editor nor reauthenticates the store.
-func (w *Workflow) checkpoint(ctx context.Context, snapshot editorcore.Snapshot) (Result, error) {
+func (w *workflow) checkpoint(ctx context.Context, snapshot editorcore.Snapshot) (Result, error) {
 	leave, err := w.enter(ctx)
 	if err != nil {
 		return w.outcome(), failure("save", err)
@@ -281,7 +257,7 @@ func (w *Workflow) checkpoint(ctx context.Context, snapshot editorcore.Snapshot)
 // publish is shared by finish and checkpoint under the workflow gate. Only the
 // canonical store receipt advances baseline/publication; a later UI failure
 // cannot roll those facts back. Unconfirmed publication requires explicit retry.
-func (w *Workflow) publish(ctx context.Context, snapshot editorcore.Snapshot) error {
+func (w *workflow) publish(ctx context.Context, snapshot editorcore.Snapshot) error {
 	w.mu.Lock()
 	baseline := w.baseline
 	w.mu.Unlock()
@@ -305,7 +281,7 @@ func (w *Workflow) publish(ctx context.Context, snapshot editorcore.Snapshot) er
 
 // Cancel seals changed or durability-unconfirmed text before releasing the
 // exact frozen child. Consent is explicit; cancellation is never publication.
-func (w *Workflow) Cancel(ctx context.Context, consent bool) (Result, error) {
+func (w *workflow) Cancel(ctx context.Context, consent bool) (Result, error) {
 	leave, err := w.enter(ctx)
 	if err != nil {
 		return w.outcome(), failure("cancel", err)
@@ -335,7 +311,7 @@ func (w *Workflow) Cancel(ctx context.Context, consent bool) (Result, error) {
 	return w.close(ctx, Cancelled, snapshot)
 }
 
-func (w *Workflow) seal(ctx context.Context, kind string, snapshot editorcore.Snapshot) error {
+func (w *workflow) seal(ctx context.Context, kind string, snapshot editorcore.Snapshot) error {
 	for _, s := range w.sealed {
 		if s.snapshot == snapshot && s.artifact.Kind == kind && s.artifact.Durable {
 			return nil
@@ -355,7 +331,7 @@ func (w *Workflow) seal(ctx context.Context, kind string, snapshot editorcore.Sn
 	return err
 }
 
-func (w *Workflow) close(ctx context.Context, intent Disposition, snapshot editorcore.Snapshot) (Result, error) {
+func (w *workflow) close(ctx context.Context, intent Disposition, snapshot editorcore.Snapshot) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return w.outcome(), failure("close", err)
 	}
@@ -369,7 +345,7 @@ func (w *Workflow) close(ctx context.Context, intent Disposition, snapshot edito
 	return w.outcome(), err
 }
 
-func (w *Workflow) complete(intent Disposition, err error) {
+func (w *workflow) complete(intent Disposition, err error) {
 	closed := w.editor.Retained().Closed
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -383,7 +359,7 @@ func (w *Workflow) complete(intent Disposition, err error) {
 // RecoverKnown is NOT normal cancellation. Only an already unknown/faulted
 // session qualifies. Consent acknowledges potentially missing editor-only edits;
 // both known copies are durably encrypted before explicit destructive discard.
-func (w *Workflow) RecoverKnown(ctx context.Context, consent bool) (Result, error) {
+func (w *workflow) RecoverKnown(ctx context.Context, consent bool) (Result, error) {
 	leave, err := w.enter(ctx)
 	if err != nil {
 		return w.outcome(), failure("recover-known", err)

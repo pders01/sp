@@ -38,21 +38,11 @@ func (e *modelEditor) Retained() editorcore.Retention {
 	}
 	return r
 }
-func (e *modelEditor) Set(_ context.Context, base editorcore.Snapshot, text string) (editorcore.Snapshot, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if base != e.r.Mirror {
-		return e.r.Mirror, editorcore.ErrRevision
-	}
-	if base.Frozen {
-		return base, editorcore.ErrFrozen
-	}
+
+// Fixture input precedes any concurrent lifecycle operations.
+func (e *modelEditor) edit(text string) {
 	e.r.Mirror.Text = text
 	e.r.Mirror.Revision++
-	return e.r.Mirror, nil
-}
-func (e *modelEditor) Get(context.Context) (editorcore.Snapshot, error) {
-	return e.Retained().Mirror, nil
 }
 func (e *modelEditor) Resolve(context.Context) (editorcore.Snapshot, error) {
 	e.mu.Lock()
@@ -145,14 +135,12 @@ func (s *modelStore) recover(content string) (string, error) {
 	return fmt.Sprintf("/synthetic/recovery-%d.age", index), nil
 }
 
-func model(t *testing.T) (*Workflow, *modelEditor, *modelStore) {
+func model(t *testing.T) (*workflow, *modelEditor, *modelStore) {
 	t.Helper()
 	e := &modelEditor{r: editorcore.Retention{Mirror: snapshot("original\r\n")}}
 	s := &modelStore{}
 	w := newWorkflow(e, s, e.r.Mirror.Text)
-	if _, err := w.Set(context.Background(), e.r.Mirror, privateCanary); err != nil {
-		t.Fatal(err)
-	}
+	e.edit(privateCanary)
 	return w, e, s
 }
 
@@ -174,8 +162,8 @@ func TestFinishPublishesExactFrozenBytesAndIsIdempotent(t *testing.T) {
 	if _, err := w.Cancel(context.Background(), true); err != ErrFinalized {
 		t.Fatal("cancel reinterpreted a completed finish")
 	}
-	if _, err := w.Set(context.Background(), w.Retained().Editor.Mirror, "later"); err != ErrFinalized {
-		t.Fatal("finalized workflow accepted editing")
+	if err := w.Resolve(context.Background()); err != ErrFinalized {
+		t.Fatal("finalized workflow accepted another editor operation")
 	}
 }
 

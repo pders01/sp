@@ -48,18 +48,6 @@ type InputReceipt struct {
 	Known                         bool
 }
 
-// Document is the storage-independent lifecycle used by the encrypted owner.
-// Store calls remain parent-owned, never delegated to the editor or adapter.
-type Document interface {
-	Retained() Retention
-	Set(context.Context, Snapshot, string) (Snapshot, error)
-	Get(context.Context) (Snapshot, error)
-	Resolve(context.Context) (Snapshot, error)
-	Freeze(context.Context) (Snapshot, error)
-	Close(context.Context, Snapshot) error
-	Discard(context.Context, bool) (Retention, error)
-}
-
 // UI preserves input-ordering and retained-owner semantics across adapters.
 // Resume revokes a frozen action before transmission, resolves the same request
 // after timeout, and never replays old queued input. No close means saved.

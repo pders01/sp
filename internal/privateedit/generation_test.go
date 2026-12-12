@@ -11,20 +11,13 @@ import (
 )
 
 func TestWorkflowMissingDateGenerationSubstitution(t *testing.T) {
-	testMissingDateGeneration(t, storeWorkflow)
-}
-
-func testMissingDateGeneration(t *testing.T, open workflowFactory) {
-	t.Helper()
 	manager, root := privateManager(t)
 	_, otherRoot := privateManager(t)
 	const date = "2026-01-16"
-	w := open(t, manager, date)
+	w, editor := storeWorkflow(t, manager, date)
 	metadataPath := filepath.Join(root, "privacy.json")
 	originalMetadata := readFixture(t, metadataPath)
-	if _, err := w.Set(context.Background(), w.Retained().Editor.Mirror, privateCanary); err != nil {
-		t.Fatal(err)
-	}
+	editor.edit(privateCanary)
 	manager.Lock()
 	if err := os.WriteFile(metadataPath, readFixture(t, filepath.Join(otherRoot, "privacy.json")), 0o600); err != nil {
 		t.Fatal(err)

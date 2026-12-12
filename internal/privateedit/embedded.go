@@ -15,7 +15,7 @@ import (
 type Embedded struct {
 	// Keep action checks and their workflow call indivisible with Resume.
 	gate     sync.Mutex
-	workflow *Workflow
+	workflow *workflow
 	ui       editorcore.UI
 }
 
@@ -65,6 +65,9 @@ func (e *Embedded) Frame() editorcore.Frame { return e.ui.Frame() }
 func (e *Embedded) Resize(ctx context.Context, width, height int) error {
 	return e.ui.Resize(ctx, width, height)
 }
+
+// InputReceipt acknowledges queued bytes, never processing or publication.
+func (e *Embedded) InputReceipt() editorcore.InputReceipt              { return e.ui.InputReceipt() }
 func (e *Embedded) Changed() <-chan struct{}                           { return e.ui.Changed() }
 func (e *Embedded) Type(ctx context.Context, text string) (int, error) { return e.ui.Type(ctx, text) }
 func (e *Embedded) Key(ctx context.Context, key string) (int, error)   { return e.ui.Key(ctx, key) }
@@ -77,8 +80,7 @@ func (e *Embedded) WaitAction(ctx context.Context) (editorcore.Action, error) {
 func (e *Embedded) Resolve(ctx context.Context) error {
 	e.gate.Lock()
 	defer e.gate.Unlock()
-	_, err := e.workflow.Resolve(ctx)
-	return err
+	return e.workflow.Resolve(ctx)
 }
 
 // Resume is explicit cancellation-confirmation "No", not a new workflow.
@@ -183,10 +185,10 @@ func (e embeddedEditor) Retained() editorcore.Retention {
 	r := e.ui.Retained()
 	return editorcore.Retention{Mirror: r.Observed, LatestUnknown: r.LatestUnknown, Closed: r.Closed, Fault: r.Fault, Version: r.Version}
 }
-func (e embeddedEditor) Set(context.Context, editorcore.Snapshot, string) (editorcore.Snapshot, error) {
-	return e.ui.Retained().Observed, editorcore.ErrUnsupported
-}
-func (e embeddedEditor) Get(ctx context.Context) (editorcore.Snapshot, error) {
+func (e embeddedEditor) Resolve(ctx context.Context) (editorcore.Snapshot, error) {
+	if err := e.ui.Resolve(ctx); err != nil {
+		return e.ui.Retained().Observed, err
+	}
 	if err := ctx.Err(); err != nil {
 		return editorcore.Snapshot{}, err
 	}
@@ -195,12 +197,6 @@ func (e embeddedEditor) Get(ctx context.Context) (editorcore.Snapshot, error) {
 		return r.Observed, editorcore.ErrClosed
 	}
 	return r.Observed, r.Fault
-}
-func (e embeddedEditor) Resolve(ctx context.Context) (editorcore.Snapshot, error) {
-	if err := e.ui.Resolve(ctx); err != nil {
-		return e.ui.Retained().Observed, err
-	}
-	return e.Get(ctx)
 }
 func (e embeddedEditor) Freeze(context.Context) (editorcore.Snapshot, error) {
 	r := e.ui.Retained()

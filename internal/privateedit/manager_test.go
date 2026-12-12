@@ -71,14 +71,8 @@ func privateManager(t *testing.T) (mgr *scratchpad.Manager, directory string) {
 	return manager, root
 }
 
-type workflowFactory func(*testing.T, *scratchpad.Manager, ...string) *Workflow
-
-func storeWorkflow(t *testing.T, manager *scratchpad.Manager, dates ...string) *Workflow {
+func storeWorkflow(t *testing.T, manager *scratchpad.Manager, date string) (*workflow, *modelEditor) {
 	t.Helper()
-	date := fixtureDate
-	if len(dates) > 0 {
-		date = dates[0]
-	}
 	prepared, err := manager.PreparePrivateEdit(date)
 	if err != nil {
 		t.Fatal("prepared fixture failed")
@@ -87,23 +81,18 @@ func storeWorkflow(t *testing.T, manager *scratchpad.Manager, dates ...string) *
 	mirror := snapshot(content)
 	mirror.DocumentID = date
 	e := &modelEditor{r: editorcore.Retention{Mirror: mirror}}
-	return newWorkflow(e, managerStore{prepared: prepared}, content)
+	return newWorkflow(e, managerStore{prepared: prepared}, content), e
 }
 
-func TestWorkflowSyntheticStoreLifecycle(t *testing.T) { testStoreLifecycle(t, storeWorkflow) }
-
-func testStoreLifecycle(t *testing.T, open workflowFactory) {
-	t.Helper()
+func TestWorkflowSyntheticStoreLifecycle(t *testing.T) {
 	for _, action := range []string{"finish-shared-preserved", "cancel-after-lock", "private-conflict", "policy-disabled"} {
 		t.Run(action, func(t *testing.T) {
 			manager, root := privateManager(t)
-			w := open(t, manager)
+			w, editor := storeWorkflow(t, manager, fixtureDate)
 			if w.Retained().Editor.Mirror.Text != "synthetic original\r\n" {
 				t.Fatal("child received anything other than selected private content")
 			}
-			if _, err := w.Set(context.Background(), w.Retained().Editor.Mirror, privateCanary); err != nil {
-				t.Fatal(err)
-			}
+			editor.edit(privateCanary)
 			switch action {
 			case "finish-shared-preserved":
 				if err := manager.Append(fixtureDate, "Updates", "synthetic-agent", []string{"public update after editor opened"}); err != nil {
