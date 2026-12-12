@@ -218,6 +218,9 @@ for handling retained drafts.
 
 ## Development
 
+See the [architecture guide](docs/architecture.md) for package boundaries,
+privacy invariants and archive benchmarks.
+
 ```sh
 make build
 make test

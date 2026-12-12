@@ -21,7 +21,7 @@ import (
 const memoryDate = "2000-01-01"
 const memoryPassword = "synthetic-cli-fixture-only"
 
-func memoryFixture(t *testing.T) *scratchpad.Manager {
+func memoryFixture(t testing.TB) *scratchpad.Manager {
 	t.Helper()
 	store := filepath.Join(t.TempDir(), "store")
 	if os.MkdirAll(store, 0o700) != nil {
