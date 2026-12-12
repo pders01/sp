@@ -43,10 +43,10 @@ type UI struct {
 
 var _ editorcore.UI = (*UI)(nil)
 
-// OpenUI deliberately does not implement Driver.OpenProtected. Use only an
+// openUI deliberately does not implement Driver.OpenProtected. Use only an
 // explicit in-memory factory. Even startup failure
 // returns a logically owned copy of the original input until explicit discard.
-func OpenUI(ctx context.Context, wasm, bundle []byte, options editorcore.Options, text string) (*UI, error) {
+func openUI(ctx context.Context, wasm, bundle []byte, options editorcore.Options, text string) (*UI, error) {
 	width, height := options.Width, options.Height
 	if width == 0 {
 		width = 80
@@ -71,7 +71,7 @@ func OpenUI(ctx context.Context, wasm, bundle []byte, options editorcore.Options
 		u.fault = errUIStartup
 		return u, errUIStartup
 	}
-	s, err := New(ctx, wasm, bundle, text, Options{})
+	s, err := newSession(ctx, wasm, bundle, text, Options{})
 	u.session = s // Never abandon a partially constructed owner.
 	if err != nil {
 		u.fault, u.latestUnknown = errUIStartup, true

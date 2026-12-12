@@ -92,12 +92,12 @@ type Session struct {
 	closed  bool
 }
 
-// New executes the same JS bundle used by the Node proof, on an existing pinned
+// newSession executes the bundled editor code on the pinned
 // QuickJS-NG WASI artifact. It does NOT use fastschema/qjs.New: that factory
 // mounts the host CWD and defaults stdout/stderr to host files. This small ABI
 // host deliberately supplies no filesystem, environment, arguments or host FDs.
 // The artifact is reused without rebuilding/porting the JS interpreter.
-func New(ctx context.Context, wasm, bundle []byte, initial string, opts Options) (*Session, error) {
+func newSession(ctx context.Context, wasm, bundle []byte, initial string, opts Options) (*Session, error) {
 	if ctx == nil || !validText(initial) || len(bundle) == 0 || len(bundle) > 2<<20 || !utf8.Valid(bundle) {
 		return nil, ErrInput
 	}
@@ -477,27 +477,6 @@ func (s *Session) destroy() error {
 		return ErrGuest
 	}
 	return nil
-}
-
-// EvaluateForTest is ONLY for synthetic capability/resource negatives. It is not
-// exposed to SP input or an editor adapter; failures destroy the guest as above.
-func (s *Session) EvaluateForTest(ctx context.Context, expression string) (out string, err error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed || s.faulted {
-		return "", ErrUnavailable
-	}
-	if ctx == nil || !utf8.ValidString(expression) || len(expression) > MaxTextBytes {
-		return "", ErrInput
-	}
-	op, cancel := context.WithTimeout(ctx, s.budget)
-	defer cancel()
-	out, err = s.eval(op, "JSON.stringify(("+expression+"))", true)
-	if err != nil {
-		s.faulted = true
-		_ = s.destroy()
-	}
-	return out, err
 }
 
 // encoding/json replaces invalid UTF-16 escapes with U+FFFD. Reject those before

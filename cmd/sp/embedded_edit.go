@@ -33,7 +33,7 @@ type memoryEditDeps struct {
 func newEditCommand(factory managerFactory) *cobra.Command {
 	return newEditCommandWith(factory, memoryEditDeps{
 		terminal: editorterminal.CheckTerminal,
-		assets:   func() error { _, err := embeddedvim.BundledAssets(); return err },
+		assets:   embeddedvim.CheckBundledAssets,
 		unlock: func(m *scratchpad.Manager, in, out *os.File) error {
 			return unlockPrivateInteractive(m, in, out, tui.ThemePrefAuto, "Unlock notes")
 		},
@@ -146,7 +146,7 @@ func newEditCommandWith(factory managerFactory, d memoryEditDeps) *cobra.Command
 // editor, no plaintext files, and the same experimental notice and recovery
 // ownership. Plaintext editing and the normal sp defaults are unchanged.
 func editPrivateVim(mgr *scratchpad.Manager, date string) error {
-	if _, err := embeddedvim.BundledAssets(); err != nil {
+	if err := embeddedvim.CheckBundledAssets(); err != nil {
 		return err
 	}
 	if err := editorterminal.CheckTerminal(os.Stdin, os.Stdout); err != nil {

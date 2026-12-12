@@ -10,12 +10,12 @@ import (
 func TestBundledUIIgnoresCWDAndHasNoDemoChrome(t *testing.T) {
 	// Owned empty CWD proves installed code needs no source tree, Node or files.
 	t.Chdir(t.TempDir())
-	a, err := BundledAssets()
+	a, err := bundledAssets()
 	if err != nil {
 		t.Fatal("bundled program validation failed")
 	}
 	a.Guest[0] ^= 1
-	b, err := BundledAssets()
+	b, err := bundledAssets()
 	if err != nil || a.Guest[0] == b.Guest[0] {
 		t.Fatal("bundled bytes aliased a caller mutation")
 	}

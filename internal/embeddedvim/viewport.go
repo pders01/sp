@@ -15,7 +15,6 @@ import (
 // Offsets are display cells, not bytes or UTF-16 positions.
 type Viewport struct {
 	top, left, promptLeft int
-	application           bool // Legacy synthetic callers retain their small demo marker.
 }
 
 type viewportCell struct {
@@ -69,9 +68,6 @@ func (v *Viewport) Render(snapshot Snapshot, width, height int) (editorcore.Fram
 		}
 	default:
 		return unsupported()
-	}
-	if !v.application {
-		mode += " [demo]"
 	}
 	rows := height - 1
 	var prompt viewportLine

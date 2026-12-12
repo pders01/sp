@@ -26,7 +26,7 @@ func hostAssets(t *testing.T) (wasmBytes, guestBytes []byte) {
 
 func TestGoGuestSmoke(t *testing.T) {
 	wasm, guest := hostAssets(t)
-	s, err := New(context.Background(), wasm, guest, "cat cat", Options{})
+	s, err := newSession(context.Background(), wasm, guest, "cat cat", Options{})
 	if err != nil {
 		t.Fatal(err) // Session returns fixed diagnostics only, never raw guest errors.
 	}

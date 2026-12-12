@@ -66,7 +66,7 @@ func TestViewportControlsBidiAndCRLF(t *testing.T) {
 	if !strings.HasPrefix(frame.Lines[0], "1 <U+001B>[31mA<U+202E>B<U+000D>C") ||
 		!strings.HasPrefix(frame.Lines[1], "2 X ") || frame.CursorColumn != 3 ||
 		!strings.HasPrefix(frame.Lines[2], "3     <U+0000><U+007F><U+0085><U+2028><U+2029><U+FEFF><U+FDD0><U+10FFFF><U+200D>") ||
-		!strings.HasPrefix(frame.Lines[4], "NORMAL [demo] | NOTICE") {
+		!strings.HasPrefix(frame.Lines[4], "NORMAL | NOTICE") {
 		t.Fatal("unsafe text was not visibly projected")
 	}
 	if strings.Contains(frame.ANSI(), "untrusted private notice") || !reflect.DeepEqual(before, snapshot) {
@@ -197,7 +197,7 @@ func TestViewportPromptCursorAndPrivateText(t *testing.T) {
 		snapshot.Prompt = &Prompt{Kind: kind, Value: "a\u0301界😀\t\x1b\u202e", Cursor: 2}
 		p := *snapshot.Prompt
 		frame := viewportRender(t, &v, snapshot, 30, 4)
-		if frame.CursorRow != 3 || frame.CursorColumn != 2 || !strings.HasPrefix(frame.Lines[2], "INSERT [demo]") ||
+		if frame.CursorRow != 3 || frame.CursorColumn != 2 || !strings.HasPrefix(frame.Lines[2], "INSERT") ||
 			!strings.Contains(frame.Lines[3], "<U+001B><U+202E>") {
 			t.Fatal("prompt cursor, indicator or projection mismatch")
 		}
@@ -396,13 +396,13 @@ func TestViewportStatusCoordinatesAndProgress(t *testing.T) {
 	var v Viewport
 	s := viewportSnapshot("a\u0301界\tZ\n"+strings.Repeat("x\n", 8)+"x", 0, 4)
 	frame := viewportRender(t, &v, s, 30, 4)
-	if frame.Lines[3] != "NORMAL [demo]"+strings.Repeat(" ", 10)+"1:5 10%" {
+	if frame.Lines[3] != "NORMAL"+strings.Repeat(" ", 17)+"1:5 10%" {
 		t.Fatal("status must use one-based source line and projected cell column, right aligned")
 	}
 	s.Cursor = Cursor{Line: 9, Ch: 1}
 	s.Mode = "visual"
 	frame = viewportRender(t, &v, s, 30, 4)
-	if frame.Lines[3] != "VISUAL [demo]"+strings.Repeat(" ", 8)+"10:2 100%" {
+	if frame.Lines[3] != "VISUAL"+strings.Repeat(" ", 15)+"10:2 100%" {
 		t.Fatal("last-line progress or visual status mismatch")
 	}
 	s = viewportSnapshot(strings.Repeat("x", 50), 0, 49)
@@ -410,11 +410,11 @@ func TestViewportStatusCoordinatesAndProgress(t *testing.T) {
 	if !strings.HasSuffix(frame.Lines[2], "1:50 100%") || frame.CursorColumn == 49 {
 		t.Fatal("status column must be independent of horizontal scroll and gutter")
 	}
-	for _, width := range []int{22, 23, 30} {
+	for _, width := range []int{15, 16, 30} {
 		frame = viewportRender(t, &v, s, width, 3)
-		want := viewportASCII("NORMAL [demo]", width)
-		if width >= 23 {
-			want = "NORMAL [demo]" + strings.Repeat(" ", width-22) + "1:50 100%"
+		want := viewportASCII("NORMAL", width)
+		if width >= 16 {
+			want = "NORMAL" + strings.Repeat(" ", width-15) + "1:50 100%"
 		}
 		if frame.Lines[2] != want {
 			t.Fatal("coordinates should appear only if complete status fits")
@@ -422,7 +422,7 @@ func TestViewportStatusCoordinatesAndProgress(t *testing.T) {
 	}
 	s.Prompt = &Prompt{Kind: "search", Value: "😀", Cursor: 2}
 	frame = viewportRender(t, &v, s, 40, 4)
-	if !strings.HasPrefix(frame.Lines[2], "NORMAL [demo] SEARCH") || !strings.HasSuffix(frame.Lines[2], "1:50 100%") || frame.CursorColumn != 3 {
+	if !strings.HasPrefix(frame.Lines[2], "NORMAL SEARCH") || !strings.HasSuffix(frame.Lines[2], "1:50 100%") || frame.CursorColumn != 3 {
 		t.Fatal("prompt caret replaced document status coordinates")
 	}
 	for _, notice := range []string{"Use :wq or F2 to save and close", "private untrusted details\x1b"} {
@@ -433,7 +433,7 @@ func TestViewportStatusCoordinatesAndProgress(t *testing.T) {
 			if notice == "Use :wq or F2 to save and close" {
 				message = notice
 			}
-			if frame.Lines[2] != viewportASCII("NORMAL [demo] SEARCH | "+message, width) || strings.Contains(frame.ANSI(), "private untrusted") {
+			if frame.Lines[2] != viewportASCII("NORMAL SEARCH | "+message, width) || strings.Contains(frame.ANSI(), "private untrusted") {
 				t.Fatal("notice lost priority to coordinates or leaked guest text")
 			}
 		}

@@ -54,7 +54,7 @@ func TestColdCompilationDoesNotConsumeGuestStartupBudget(t *testing.T) {
 				defer cancel()
 			}
 			r, s := coldStartupSession(ctx, t)
-			a, err := BundledAssets()
+			a, err := bundledAssets()
 			if err != nil {
 				t.Fatal("public startup fixture unavailable")
 			}
@@ -73,7 +73,7 @@ func TestCallerCancellationDuringCompilationPreventsGuestStartup(t *testing.T) {
 	defer cancel()
 	r, s := coldStartupSession(ctx, t)
 	r.afterCompile = cancel
-	a, err := BundledAssets()
+	a, err := bundledAssets()
 	if err != nil {
 		t.Fatal("public startup fixture unavailable")
 	}

@@ -88,15 +88,8 @@ func encryptedFixture(t *testing.T) (fixtureManager *scratchpad.Manager, fixture
 
 func encryptedEditor(t *testing.T, manager *scratchpad.Manager) *privateedit.Embedded {
 	t.Helper()
-	assets, err := BundledAssets()
-	if err != nil {
-		t.Fatal("rebuild the shared public guest assets")
-	}
 	owner, err := privateedit.OpenInMemory(context.Background(), manager,
-		editorcore.Options{DocumentID: syntheticDate, Width: 80, Height: 20},
-		func(ctx context.Context, options editorcore.Options, text string) (editorcore.UI, error) {
-			return OpenUI(ctx, assets.Wasm, assets.Guest, options, text)
-		})
+		editorcore.Options{DocumentID: syntheticDate, Width: 80, Height: 20}, OpenBundledUI)
 	if err != nil || owner == nil {
 		t.Fatal("synthetic encrypted UI open failed")
 	}
@@ -244,7 +237,7 @@ func TestWasmEncryptedCancelAfterRelockUsesPinnedRecovery(t *testing.T) {
 
 func TestWasmInputFaultCanSealKnownDraftAfterExplicitLossConsent(t *testing.T) {
 	manager, pass, root := encryptedFixture(t)
-	assets, err := BundledAssets()
+	assets, err := bundledAssets()
 	if err != nil {
 		t.Fatal("rebuild the shared public guest assets")
 	}
@@ -253,7 +246,7 @@ func TestWasmInputFaultCanSealKnownDraftAfterExplicitLossConsent(t *testing.T) {
 		editorcore.Options{DocumentID: syntheticDate, Width: 80, Height: 20},
 		func(ctx context.Context, options editorcore.Options, text string) (editorcore.UI, error) {
 			var openErr error
-			ui, openErr = OpenUI(ctx, assets.Wasm, assets.Guest, options, text)
+			ui, openErr = openUI(ctx, assets.Wasm, assets.Guest, options, text)
 			return ui, openErr
 		})
 	if err != nil {

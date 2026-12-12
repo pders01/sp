@@ -17,7 +17,7 @@ var _ editorcore.UI = (*UI)(nil)
 func openSyntheticUI(t *testing.T, text string) *UI {
 	t.Helper()
 	wasm, bundle := proofAssets(t)
-	u, err := OpenUI(context.Background(), wasm, bundle, editorcore.Options{DocumentID: "synthetic-document", Width: 32, Height: 8}, text)
+	u, err := openUI(context.Background(), wasm, bundle, editorcore.Options{DocumentID: "synthetic-document", Width: 32, Height: 8}, text)
 	if err != nil || u == nil {
 		t.Fatal("ui: synthetic open failed")
 	}
@@ -88,7 +88,7 @@ func TestUIPasteEditsPromptsWithoutFaultOrLifecycleExecution(t *testing.T) {
 
 func TestUIStartupFailureRetainsOwner(t *testing.T) {
 	for _, options := range []editorcore.Options{{DocumentID: "synthetic"}, {DocumentID: "synthetic", Width: -1}} {
-		u, err := OpenUI(context.Background(), nil, []byte("void 0"), options, "original synthetic copy")
+		u, err := openUI(context.Background(), nil, []byte("void 0"), options, "original synthetic copy")
 		if err == nil || u == nil {
 			t.Fatal("ui: startup failure abandoned owner")
 		}

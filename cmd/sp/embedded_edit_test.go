@@ -74,7 +74,7 @@ func memoryDeps(t *testing.T) memoryEditDeps {
 	t.Helper()
 	return memoryEditDeps{
 		terminal: func(*os.File, *os.File) error { return nil },
-		assets:   func() error { _, err := embeddedvim.BundledAssets(); return err },
+		assets:   embeddedvim.CheckBundledAssets,
 		configEditor: func() (string, []string) {
 			return "builtin", nil
 		},

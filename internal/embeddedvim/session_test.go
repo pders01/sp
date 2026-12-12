@@ -10,7 +10,29 @@ import (
 	"reflect"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
+
+// EvaluateForTest is ONLY for synthetic capability/resource negatives. It is not
+// exposed to SP input or an editor adapter; failures destroy the guest as above.
+func (s *Session) EvaluateForTest(ctx context.Context, expression string) (out string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.faulted {
+		return "", ErrUnavailable
+	}
+	if ctx == nil || !utf8.ValidString(expression) || len(expression) > MaxTextBytes {
+		return "", ErrInput
+	}
+	op, cancel := context.WithTimeout(ctx, s.budget)
+	defer cancel()
+	out, err = s.eval(op, "JSON.stringify(("+expression+"))", true)
+	if err != nil {
+		s.faulted = true
+		_ = s.destroy()
+	}
+	return out, err
+}
 
 // Synthetic fixtures only. Never include snapshots, document text, or guest
 // errors in assertion diagnostics. Missing prepared assets are failures, not skips.
@@ -64,7 +86,7 @@ func proofAssets(t *testing.T) (wasm, bundle []byte) {
 func openProof(t *testing.T, initial string, opts Options) *Session {
 	t.Helper()
 	wasm, bundle := proofAssets(t)
-	s, err := New(context.Background(), wasm, bundle, initial, opts)
+	s, err := newSession(context.Background(), wasm, bundle, initial, opts)
 	if err != nil || s == nil {
 		t.Fatal("proof: synthetic session creation failed")
 	}
@@ -173,7 +195,7 @@ func TestPinnedAssets(t *testing.T) {
 	// New must enforce its own artifact pin, not merely rely on this manifest check.
 	altered := append([]byte(nil), wasm...)
 	altered[len(altered)-1] ^= 1
-	s, err := New(context.Background(), altered, bundle, "synthetic fixture", Options{})
+	s, err := newSession(context.Background(), altered, bundle, "synthetic fixture", Options{})
 	if s != nil {
 		_ = s.Close()
 		t.Fatal("proof: altered runtime artifact was accepted")
@@ -478,7 +500,7 @@ func TestInvalidUTF8RejectedWithoutMutation(t *testing.T) {
 		initial string
 		bundle  []byte
 	}{{invalid, bundle}, {"synthetic fixture", []byte(invalid)}} {
-		s, err := New(context.Background(), wasm, tc.bundle, tc.initial, Options{})
+		s, err := newSession(context.Background(), wasm, tc.bundle, tc.initial, Options{})
 		if s != nil {
 			_ = s.Close()
 			t.Fatal("proof: invalid UTF-8 was accepted during initialization")
