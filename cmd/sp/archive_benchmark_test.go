@@ -40,11 +40,11 @@ func BenchmarkArchive(b *testing.B) {
 				b.Run("LoadAll", func(b *testing.B) {
 					b.ReportAllocs()
 					for b.Loop() {
-						daysIndex, _, err := app.LoadArchive(mgr)
+						archive, err := app.LoadArchive(mgr)
 						if err != nil {
 							b.Fatal(err)
 						}
-						if got := len(daysIndex.Dates()); got != days {
+						if got := len(archive.Days.Dates()); got != days {
 							b.Fatalf("loaded %d of %d days", got, days)
 						}
 					}
@@ -60,7 +60,7 @@ func BenchmarkArchive(b *testing.B) {
 				b.Run("CalendarStep", func(b *testing.B) {
 					cfg := config.Default()
 					cfg.UI.Theme = tui.ThemePrefDark
-					view, err := app.NewViewer(mgr, cfg, tui.ModeCalendar)
+					view, err := app.NewViewer(mgr, cfg, tui.ModeCalendar, io.Discard)
 					if err != nil {
 						b.Fatal(err)
 					}
@@ -106,18 +106,7 @@ func benchmarkViewerStartup(b *testing.B, mgr *scratchpad.Manager, mode tui.AppM
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		// The root command checks policy and reports incomplete migration
-		// before starting the viewer. Include that work, not just LoadArchive.
-		private, err := mgr.PrivacyEnabled()
-		if err != nil {
-			b.Fatal(err)
-		}
-		if private {
-			if _, err = mgr.PrivacyStatus(); err != nil {
-				b.Fatal(err)
-			}
-		}
-		if err = app.RunViewer(mgr, cfg, app.ViewerOptions{Mode: mode}, io.Discard, firstFrame); err != nil {
+		if err := app.RunViewer(mgr, cfg, app.ViewerOptions{Mode: mode}, io.Discard, firstFrame); err != nil {
 			b.Fatal(err)
 		}
 	}

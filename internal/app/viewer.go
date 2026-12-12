@@ -11,6 +11,8 @@ import (
 	"github.com/pders01/sp/internal/tui"
 )
 
+const MigrationWarning = "sp: WARNING: plaintext pages remain; stop old sp instances and run sp privacy enable to finish migration. See sp privacy status."
+
 type ViewerOptions struct {
 	Mode     tui.AppMode
 	Notices  []string
@@ -19,11 +21,15 @@ type ViewerOptions struct {
 
 // NewViewer builds a fully wired viewer without opening a terminal, resolving
 // an editor or executing templates. The caller must Close the returned model.
-func NewViewer(mgr *scratchpad.Manager, cfg *config.Config, mode tui.AppMode) (*tui.App, error) {
-	days, applied, err := LoadArchive(mgr)
+func NewViewer(mgr *scratchpad.Manager, cfg *config.Config, mode tui.AppMode, report io.Writer) (*tui.App, error) {
+	archive, err := LoadArchive(mgr)
 	if err != nil {
 		return nil, err
 	}
+	if archive.IncompleteMigration {
+		fmt.Fprintln(report, MigrationWarning)
+	}
+	days := archive.Days
 	view := tui.NewApp(days, mode)
 	cal, nb := view.Views()
 	icons := tui.NewIconSet(cfg.UI.Icons)
@@ -46,7 +52,7 @@ func NewViewer(mgr *scratchpad.Manager, cfg *config.Config, mode tui.AppMode) (*
 		nb.SetEditorProvider(editor.NewEditor, save, text)
 		view.SetPlaintextSource(makeSharedInspector(mgr), load)
 	}
-	view.SetTemplateHistory(applied)
+	view.SetTemplateHistory(archive.Applied)
 	configureTemplates(view, mgr, cfg, days.Protected())
 	view.SetRecoveryRecorder(mgr.RecordBufferRecovery, mgr.ForgetBufferRecovery)
 	return view, nil
@@ -61,7 +67,7 @@ func RunViewer(mgr *scratchpad.Manager, cfg *config.Config, options ViewerOption
 		}
 		options.Mode = tui.ModeNotebook
 	}
-	view, err := NewViewer(mgr, cfg, options.Mode)
+	view, err := NewViewer(mgr, cfg, options.Mode, report)
 	if err != nil {
 		return err
 	}

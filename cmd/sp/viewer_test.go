@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -45,12 +46,40 @@ func TestViewerRunnerRecoversBeforeLockAndReport(t *testing.T) {
 	}
 }
 
+func TestViewerRefreshesAppendsAfterArchiveScan(t *testing.T) {
+	for _, protected := range []bool{false, true} {
+		mgr := memoryFixture(t)
+		if !protected {
+			if err := mgr.DisablePrivacy([]byte(memoryPassword)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		mgr.Lock()
+		var report bytes.Buffer
+		err := app.RunViewer(mgr, config.Default(), app.ViewerOptions{Mode: tui.ModeNotebook}, &report, func(view *tui.App) error {
+			view.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+			if appendErr := mgr.Append(memoryDate, "Updates", "synthetic", []string{"fresh append"}); appendErr != nil {
+				return appendErr
+			}
+			view.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+			frame := view.View()
+			if !strings.Contains(frame, "fresh append") || strings.Contains(frame, "synthetic original") {
+				t.Fatalf("shared reader reused a stale projection (protected=%v)", protected)
+			}
+			return nil
+		})
+		if err != nil || report.Len() != 0 {
+			t.Fatalf("unexpected viewer failure or migration warning: %v", err)
+		}
+	}
+}
+
 func TestPlaintextViewerCannotSeedEditorFromEncryptedRevision(t *testing.T) {
 	mgr := memoryFixture(t)
 	if err := mgr.DisablePrivacy([]byte(memoryPassword)); err != nil {
 		t.Fatal(err)
 	}
-	view, err := app.NewViewer(mgr, config.Default(), tui.ModeNotebook)
+	view, err := app.NewViewer(mgr, config.Default(), tui.ModeNotebook, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,7 +2,6 @@ package app
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/pders01/sp/internal/notebook"
 	"github.com/pders01/sp/internal/scratchpad"
@@ -40,47 +39,44 @@ func makePlaintextLoader(mgr *scratchpad.Manager) func(string) (notebook.Plainte
 	}
 }
 
-// LoadArchive builds one saved-day snapshot. Never open personal documents
-// for protected archive previews, even when the session is unlocked.
-func LoadArchive(mgr *scratchpad.Manager) (*notebook.Index, map[string][]string, error) {
-	private, err := mgr.PrivacyEnabled()
+// Archive groups the initial day index with session metadata from the same
+// inspection. No separate privacy status scan is needed to warn the user.
+type Archive struct {
+	Days                *notebook.Index
+	Applied             map[string][]string
+	IncompleteMigration bool
+}
+
+func LoadArchive(mgr *scratchpad.Manager) (*Archive, error) {
+	snapshot, err := mgr.ReadArchive()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	dates, err := mgr.ListDates()
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to list dates: %w", err)
+	dates := make([]string, len(snapshot.Days))
+	for i, day := range snapshot.Days {
+		dates[i] = day.Shared.Date
 	}
 	days := notebook.New(dates)
-	applied := make(map[string][]string)
-	if private {
+	if snapshot.Protected {
 		days.Protect()
-		inspect := makeSharedInspector(mgr)
-		for _, date := range dates {
-			page, inspectErr := inspect(date)
-			if inspectErr != nil {
-				return nil, nil, fmt.Errorf("failed to load shared page %s: %w", date, inspectErr)
-			}
-			days.Inspect(date, page, nil)
-		}
-		return days, applied, nil
 	}
-	load := makePlaintextLoader(mgr)
-	for _, date := range dates {
-		page, loadErr := load(date)
-		if loadErr != nil {
-			if errors.Is(loadErr, scratchpad.ErrPrivacyPolicyChanged) {
-				return nil, nil, loadErr
-			}
-			// A diagnostic is neither preview Markdown nor an editor baseline.
+	applied := make(map[string][]string)
+	for _, day := range snapshot.Days {
+		date := day.Shared.Date
+		switch {
+		case day.Unavailable:
 			days.PersonalFailure(date)
-			days.Inspect(date, notebook.PublicPage{}, loadErr)
-			continue
-		}
-		days.ReplacePlaintext(date, page)
-		if len(page.Applied) != 0 {
-			applied[date] = page.Applied
+			days.Inspect(date, notebook.PublicPage{}, errors.New("invalid scratchpad"))
+		case snapshot.Protected:
+			days.Inspect(date, publicPage(day.Shared), nil)
+		default:
+			days.ReplacePlaintext(date, notebook.PlaintextPage{
+				PublicPage: publicPage(day.Shared), Text: day.Plaintext,
+			})
+			if len(day.AppliedTemplates) != 0 {
+				applied[date] = day.AppliedTemplates
+			}
 		}
 	}
-	return days, applied, nil
+	return &Archive{Days: days, Applied: applied, IncompleteMigration: snapshot.IncompleteMigration}, nil
 }

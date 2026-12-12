@@ -41,10 +41,11 @@ func TestPrivacyValidationHistoryAndConcurrentSharedAppend(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		days, applied, err := app.LoadArchive(mgr)
+		archive, err := app.LoadArchive(mgr)
 		if err != nil {
 			t.Fatal(err)
 		}
+		days, applied := archive.Days, archive.Applied
 		gotDates := days.Dates()
 		if !days.Protected() || !reflect.DeepEqual(gotDates, dates) || len(applied) != 0 {
 			t.Fatalf("archive dates/metadata = %v/%v", gotDates, applied)
@@ -206,8 +207,12 @@ func TestPrivacyValidationPrivateTemplatePreservesSharedArea(t *testing.T) {
 		t.Fatalf("private template modified public area: before=%+v after=%+v err=%v", sharedBefore, sharedAfter, err)
 	}
 	mgr.Lock()
-	days, applied, err := app.LoadArchive(mgr)
-	if err != nil || days.Preview(date) != sharedBefore.Content || days.Plaintext(date) != "" || len(applied) != 0 {
+	archive, err := app.LoadArchive(mgr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	days, applied := archive.Days, archive.Applied
+	if days.Preview(date) != sharedBefore.Content || days.Plaintext(date) != "" || len(applied) != 0 {
 		t.Fatalf("private template leaked into archive projection: %v, %v", applied, err)
 	}
 }

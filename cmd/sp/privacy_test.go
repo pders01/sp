@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/pders01/sp/internal/app"
+	"github.com/pders01/sp/internal/config"
 	"github.com/pders01/sp/internal/scratchpad"
 	"github.com/pders01/sp/internal/templates"
 	"github.com/pders01/sp/internal/tui"
@@ -169,7 +170,7 @@ func TestPrivacyStatusRejectsCorruptKeyMetadata(t *testing.T) {
 	if _, _, err := testCLI(func() (*scratchpad.Manager, error) { return mgr, nil }, "privacy", "status"); err == nil {
 		t.Fatal("status accepted corrupt key metadata")
 	}
-	if _, _, err := app.LoadArchive(mgr); err == nil {
+	if _, err := app.LoadArchive(mgr); err == nil {
 		t.Fatal("preview loader accepted corrupt key metadata")
 	}
 }
@@ -367,10 +368,11 @@ func TestPrivatePreviewsAndHooks(t *testing.T) {
 		if inspectErr != nil || !public.HasPrivate || !strings.Contains(public.Shared, "shared preview") || strings.Contains(public.Shared, "private preview sentinel") {
 			t.Fatalf("public inspection unlocked=%v: %+v, %v", unlock, public, inspectErr)
 		}
-		days, applied, loadErr := app.LoadArchive(mgr)
+		archive, loadErr := app.LoadArchive(mgr)
 		if loadErr != nil {
 			t.Fatal(loadErr)
 		}
+		days, applied := archive.Days, archive.Applied
 		if len(days.Dates()) != 1 || !strings.Contains(days.Preview(date), "shared preview") || strings.Contains(days.Preview(date), "private preview sentinel") || len(applied[date]) != 0 {
 			t.Fatalf("archive preview unlocked=%v: dates=%v, contents=%v, applied=%v", unlock, days.Dates(), days.Preview(date), applied)
 		}
@@ -416,6 +418,16 @@ func TestPartialPrivacyNeverPreviewsLegacyPrivateContent(t *testing.T) {
 	if strings.Contains(status.String(), date) || !strings.Contains(status.String(), "Remaining plaintext dates: 1") || !strings.Contains(status.String(), "Migration is incomplete") {
 		t.Fatalf("partial migration status = %q", status.String())
 	}
+	var warning bytes.Buffer
+	runErr := app.RunViewer(mgr, config.Default(), app.ViewerOptions{Mode: tui.ModeCalendar}, &warning, func(*tui.App) error {
+		if warning.String() != app.MigrationWarning+"\n" {
+			t.Fatal("viewer did not warn before taking over the terminal")
+		}
+		return nil
+	})
+	if runErr != nil || warning.String() != app.MigrationWarning+"\n" || strings.Contains(warning.String(), date) {
+		t.Fatal("partial migration warning failed, repeated or exposed a date")
+	}
 	status.Reset()
 	if err := writePrivacyStatusDates(mgr, &status, true); err != nil {
 		t.Fatal(err)
@@ -438,8 +450,8 @@ func TestPartialPrivacyNeverPreviewsLegacyPrivateContent(t *testing.T) {
 		if inspectErr != nil || !public.HasPrivate || strings.Contains(public.Shared, "legacy private sentinel") {
 			t.Fatalf("public legacy inspection unlocked=%v: %+v, %v", unlocked, public, inspectErr)
 		}
-		days, _, loadErr := app.LoadArchive(mgr)
-		if loadErr != nil || strings.Contains(days.Preview(date), "legacy private sentinel") || days.Plaintext(date) != "" {
+		archive, loadErr := app.LoadArchive(mgr)
+		if loadErr != nil || !archive.IncompleteMigration || strings.Contains(archive.Days.Preview(date), "legacy private sentinel") || archive.Days.Plaintext(date) != "" {
 			t.Fatalf("legacy preview exposed personal data or failed, unlocked=%v: %v", unlocked, loadErr)
 		}
 	}

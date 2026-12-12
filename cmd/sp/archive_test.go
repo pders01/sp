@@ -39,10 +39,11 @@ func TestArchiveDistinguishesPersonalSharedOnlyAndUnavailable(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(dir, broken+".json"), []byte(`{"date":"2000-01-04","content":42}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	days, applied, err := app.LoadArchive(mgr)
+	archive, err := app.LoadArchive(mgr)
 	if err != nil {
 		t.Fatal(err)
 	}
+	days, applied := archive.Days, archive.Applied
 	if days.Protected() || !slices.Equal(days.Dates(), []string{broken, shared, empty, personal}) {
 		t.Fatalf("unexpected archive: %v", days.Dates())
 	}
@@ -64,11 +65,11 @@ func TestProtectedArchiveIsNotRescannedWhenAttachingViews(t *testing.T) {
 	if err := mgr.Append(memoryDate, "Updates", "synthetic", []string{"public preview"}); err != nil {
 		t.Fatal(err)
 	}
-	days, _, err := app.LoadArchive(mgr)
+	archive, err := app.LoadArchive(mgr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	view := tui.NewApp(days, tui.ModeCalendar)
+	view := tui.NewApp(archive.Days, tui.ModeCalendar)
 	defer view.Close()
 	cal, _ := view.Views()
 	cal.SetCursor(memoryDate)

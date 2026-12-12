@@ -91,6 +91,15 @@ func runScratchpad(factory managerFactory, view viewFlags) error {
 		return fmt.Errorf("failed to initialize scratchpad manager: %w", err)
 	}
 	defer mgr.Lock()
+	// Viewers check policy and migration state while building the index.
+	if view.calendar || view.notebook {
+		cfg, notices := loadUIConfiguration()
+		mode := tui.ModeCalendar
+		if view.notebook {
+			mode = tui.ModeNotebook
+		}
+		return runApp(mgr, cfg, app.ViewerOptions{Mode: mode, Notices: notices})
+	}
 	private, err := mgr.PrivacyEnabled()
 	if err != nil {
 		return fmt.Errorf("failed to inspect privacy settings: %w", err)
@@ -101,18 +110,11 @@ func runScratchpad(factory managerFactory, view viewFlags) error {
 			return fmt.Errorf("failed to inspect privacy status: %w", statusErr)
 		}
 		if len(status.PlaintextDates) > 0 {
-			fmt.Fprintln(os.Stderr, "sp: WARNING: plaintext pages remain; stop old sp instances and run sp privacy enable to finish migration. See sp privacy status.")
+			fmt.Fprintln(os.Stderr, app.MigrationWarning)
 		}
 	}
 
 	cfg, notices := loadUIConfiguration()
-	if view.calendar || view.notebook {
-		mode := tui.ModeCalendar
-		if view.notebook {
-			mode = tui.ModeNotebook
-		}
-		return runApp(mgr, cfg, app.ViewerOptions{Mode: mode, Notices: notices})
-	}
 	printConfigurationNotices(os.Stderr, notices)
 	// Never resolve an external editor for an encrypted store.
 	if private {
