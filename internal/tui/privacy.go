@@ -203,7 +203,12 @@ func (a *App) startPrivateEdit(date string) tea.Cmd {
 		a.privacy.editAfter = date
 		return a.startUnlock()
 	}
-	a.privacy.editor = newPrivateEditor(date, page.Private, a.privacy.hooks.Save, a.privacy.hooks.Recover)
+	editor := newPrivateEditor(date, page.Private, a.privacy.hooks.Save, a.privacy.hooks.Recover, page.Applied...)
+	if editor.err != nil {
+		a.setPrivacyStatus(editor.err.Error())
+		return nil
+	}
+	a.privacy.editor = editor
 	a.privacy.editor.onRecovery = a.trackRecovery
 	a.privacy.editor.theme = a.nb.theme
 	a.privacy.editor.savePolicy = "Saving encrypted"
@@ -715,15 +720,29 @@ type privateEditor struct {
 	review        *draftReview
 }
 
-func newPrivateEditor(date, original string, save Saver, sealRecovery func(string, string) (string, error)) *privateEditor {
+func newPrivateEditor(date, original string, save Saver, sealRecovery func(string, string) (string, error), applied ...string) *privateEditor {
 	input := newPrivateInput()
-	input.OpenValue(original)
+	input.validateDraft = scratchpad.PrivateDraftValidator(applied)
 	input.Focus()
 	input.SetWidth(80)
 	input.SetHeight(18)
 	e := &privateEditor{date: date, original: original, input: input, save: save, recover: sealRecovery, theme: newThemeWatcher(ThemePrefAuto), savePolicy: "Saving encrypted"}
+	e.openDraft(original)
 	e.resize(80, 24)
 	return e
+}
+
+// Rejected initial text is not an empty editable note. Never let a subsequent
+// keystroke clear the rejection and replace the saved baseline.
+func (e *privateEditor) openDraft(text string) {
+	if e.done {
+		return
+	}
+	e.input.OpenValue(text)
+	if e.input.err != "" {
+		e.err = fmt.Errorf("cannot open private editor: %s", e.input.err)
+		e.done = true
+	}
 }
 
 func (e *privateEditor) Init() tea.Cmd { return e.waitSignal() }
@@ -793,6 +812,9 @@ func (e *privateEditor) recovery() (string, error) {
 }
 
 func (e *privateEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if e.done {
+		return e, nil
+	}
 	e.published = false
 	if e.rejectTerminalInput(msg) {
 		return e, nil
@@ -975,8 +997,8 @@ func EditPrivate(date, original string, save Saver, sealRecovery func(date, cont
 
 // EditPrivateWithTheme uses the same configured appearance as the viewers. The
 // caller still supplies the encryption-pinned saver; this is presentation only.
-func EditPrivateWithTheme(date, original string, save Saver, sealRecovery func(string, string) (string, error), load func(string) (string, error), preference string) error {
-	model := newPrivateEditor(date, original, save, sealRecovery)
+func EditPrivateWithTheme(date, original string, applied []string, save Saver, sealRecovery func(string, string) (string, error), load func(string) (string, error), preference string) error {
+	model := newPrivateEditor(date, original, save, sealRecovery, applied...)
 	model.load = load
 	model.theme.SetPref(preference)
 	return runPrivateEditor(model)
@@ -989,7 +1011,7 @@ func EditRecoveredPrivate(date, current, recovered string, save Saver, sealRecov
 	if len(load) > 0 {
 		loader = load[0]
 	}
-	return EditRecoveredPrivateWithPolicy(date, current, recovered, save, sealRecovery, loader, "Saving follows the store's current policy")
+	return EditRecoveredPrivateWithPolicy(date, current, recovered, nil, save, sealRecovery, loader, "Saving follows the store's current policy")
 }
 
 // ErrPrivateEditorInterrupted distinguishes an unexpected program/signal exit
@@ -1008,6 +1030,9 @@ func privateEditorSignalFilter(model tea.Model, msg tea.Msg) tea.Msg {
 }
 
 func runPrivateEditor(model *privateEditor) error {
+	if model.done {
+		return model.err
+	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return errors.New("private editor requires interactive terminal input and output")
 	}

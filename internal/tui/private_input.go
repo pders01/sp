@@ -12,8 +12,7 @@ import (
 	"github.com/rivo/uniseg"
 )
 
-// Match the private store's plaintext limit. Rejected edits leave the previous
-// buffer intact; there is no line-count limit or newline/tab normalization.
+// Raw input bound. The writer also checks the encoded document budget.
 const privateInputLimit = 8 << 20
 
 // privateInput is a literal, horizontally scrolling Markdown editor. Positions
@@ -22,6 +21,7 @@ const privateInputLimit = 8 << 20
 // It intentionally has no system clipboard, file, or external process commands.
 type privateInput struct {
 	text          string
+	validateDraft func(string) error
 	pos           int
 	width, height int
 	focused       bool
@@ -53,10 +53,20 @@ func (m *privateInput) accept(s string) bool {
 	case !utf8.ValidString(s):
 		m.err = "Private Markdown must be valid UTF-8; input rejected."
 	default:
-		m.err = ""
-		return true
+		return m.acceptDraft(s)
 	}
 	return false
+}
+
+func (m *privateInput) acceptDraft(s string) bool {
+	if m.validateDraft != nil {
+		if err := m.validateDraft(s); err != nil {
+			m.err = err.Error()
+			return false
+		}
+	}
+	m.err = ""
+	return true
 }
 
 func (m privateInput) lineStart(pos int) int {

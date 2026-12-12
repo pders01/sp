@@ -76,5 +76,5 @@ func editPrivateAndSave(mgr *scratchpad.Manager, pickedDate string, preference .
 	if err != nil {
 		return fmt.Errorf("failed to load private scratchpad: %w", err)
 	}
-	return tui.EditPrivateWithTheme(page.Date, page.Content, makePolicySaver(mgr, true), mgr.SealRecovery, makeLoader(mgr), theme)
+	return tui.EditPrivateWithTheme(page.Date, page.Content, page.AppliedTemplates, makePolicySaver(mgr, true), mgr.SealRecovery, makeLoader(mgr), theme)
 }

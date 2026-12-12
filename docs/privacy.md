@@ -205,8 +205,12 @@ operations and explicitly reviewed public text, not transcripts or private reads
   Ctrl+F/F3 support page/word/document/current-draft find navigation. Find is not
   archive search, owns save/cancel keys, and never writes a search/undo file.
   Tabs, CRLF, Unicode, and trailing lines
-  are retained; limits reject input explicitly instead of truncating it. Use
-  arrows/Home/End, Ctrl+A/E for line start/end, Ctrl+K/U to delete after/before
+  are retained; limits reject input explicitly instead of truncating it.
+  On the current branch the built-in writer checks the 8 MiB private document
+  limit including JSON escaping, timestamps and template history. A note that
+  cannot be loaded within this budget is not opened as a blank draft. The
+  combined file size and any concurrent updates are still checked at save time.
+  Use arrows/Home/End, Ctrl+A/E for line start/end, Ctrl+K/U to delete after/before
   the cursor, Tab for a literal tab, and Ctrl+S to save. Terminal bracketed paste
   is supported; the editor/unlock prompt never invokes system clipboard commands.
   Press **F1** for the editor's scrollable key reference and full error/recovery

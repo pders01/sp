@@ -87,8 +87,12 @@ func (m *privateInput) replace(from, to int, s string) {
 	if m.text[from:to] == s {
 		return
 	}
+	candidate := m.text[:from] + s + m.text[to:]
+	if !m.acceptDraft(candidate) {
+		return
+	}
 	e := privateEdit{from: from, removed: m.text[from:to], added: s, before: m.pos}
-	m.text = m.text[:from] + s + m.text[to:]
+	m.text = candidate
 	m.pos = from + len(s)
 	m.snapCursor()
 	e.after = m.pos

@@ -11,6 +11,7 @@ func (e *privateEditor) openConflictReview() {
 		return
 	}
 	probe := newPrivateInput()
+	probe.validateDraft = e.input.validateDraft
 	probe.SetValue(current)
 	if probe.err != "" {
 		e.status = "Cannot reload current note: " + probe.err + " Draft retained in this editor."
