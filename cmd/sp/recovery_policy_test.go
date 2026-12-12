@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/pders01/sp/internal/app"
 	"github.com/pders01/sp/internal/templates"
 	"github.com/pders01/sp/internal/tui"
 
@@ -34,7 +35,7 @@ func TestRecoverySavePolicyTracksEnabledAndDisabledStore(t *testing.T) {
 		t.Fatalf("external editor followed changed store policy: %v", err)
 	}
 	privateSave := makePrivacyHooks(mgr).Save
-	privateTemplates := makeTemplateApplier(mgr, []templates.Definition{{ID: "one", Name: "One", File: filepath.Join(t.TempDir(), "must-not-read.md")}}, true)
+	privateTemplates := app.TemplateApplier(mgr, []templates.Definition{{ID: "one", Name: "One", File: filepath.Join(t.TempDir(), "must-not-read.md")}}, true)
 	if err := mgr.DisablePrivacy(secret); err != nil {
 		t.Fatal(err)
 	}

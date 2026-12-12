@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pders01/sp/internal/app"
 	"github.com/pders01/sp/internal/scratchpad"
 	"github.com/pders01/sp/internal/templates"
 	"github.com/pders01/sp/internal/tui"
@@ -457,7 +458,7 @@ func TestPrivateTemplateRequiresUnlockBeforeRendering(t *testing.T) {
 	mgr.Lock()
 	// A missing file would fail rendering with a different error if rendering
 	// happened before the unlock check.
-	apply := makeTemplateApplier(mgr, []templates.Definition{{ID: "file", Name: "File", File: filepath.Join(t.TempDir(), "absent.md")}})
+	apply := app.TemplateApplier(mgr, []templates.Definition{{ID: "file", Name: "File", File: filepath.Join(t.TempDir(), "absent.md")}}, true)
 	_, err := apply(context.Background(), "2025-01-02", []tui.TemplateSelection{{ID: "file"}})
 	if !errors.Is(err, scratchpad.ErrLocked) {
 		t.Fatalf("locked template application = %v, want ErrLocked before rendering", err)

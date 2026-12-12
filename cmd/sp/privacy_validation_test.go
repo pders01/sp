@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pders01/sp/internal/app"
 	"github.com/pders01/sp/internal/scratchpad"
 	"github.com/pders01/sp/internal/templates"
 	"github.com/pders01/sp/internal/tui"
@@ -192,7 +193,7 @@ func TestPrivacyValidationPrivateTemplatePreservesSharedArea(t *testing.T) {
 		t.Fatal(err)
 	}
 	definition := templates.Builtins()[0]
-	apply := makeTemplateApplier(mgr, []templates.Definition{definition})
+	apply := app.TemplateApplier(mgr, []templates.Definition{definition}, true)
 	result, err := apply(context.Background(), date, []tui.TemplateSelection{{ID: definition.ID}})
 	if err != nil {
 		t.Fatal(err)
