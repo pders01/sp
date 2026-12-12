@@ -16,27 +16,6 @@ import (
 	"github.com/pders01/sp/internal/scratchpad"
 )
 
-// Saver persists an edited scratchpad after checking the text originally handed
-// to the editor. Returning an error keeps the buffer and does not exit the view.
-type Saver func(date, original, content string) error
-
-func (s Saver) forDate(date string) func(string, string) error {
-	if s == nil {
-		return nil
-	}
-	return func(original, content string) error { return s(date, original, content) }
-}
-
-// editDoneMsg is dispatched after tea.ExecProcess has handed control
-// back from the external editor.
-type editDoneMsg struct {
-	date     string
-	baseline editstate.Baseline
-	path     string
-	cleanup  func()
-	err      error
-}
-
 // readerDocument is the active decrypted document or its load failure.
 // The zero value means no personal document is open. Presence, shared text,
 // template history and scroll positions have separate owners.

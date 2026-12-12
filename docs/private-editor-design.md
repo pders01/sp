@@ -335,7 +335,7 @@ a RAM-backed filesystem is still a plaintext editor file and may be paged or
 captured; it is not a transparent way to preserve that promise.
 
 Today [private CLI hooks](../cmd/sp/private_edit.go) select the
-[in-memory writer](../internal/tui/privacy.go), not the
+[in-memory writer](../internal/tui/private_writer.go), not the
 [legacy external editor](../internal/editor/editor.go). The latter explicitly
 creates `sp-*.md`, waits for successful editor process exit, then reads the file;
 it retains failed-save buffers. Reusing it for private notes would change the

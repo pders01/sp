@@ -7,13 +7,26 @@ import (
 	"github.com/pders01/sp/internal/editstate"
 )
 
-type editOutcome uint8
+// Saver persists an edited scratchpad after checking the text originally handed
+// to the editor. Returning an error keeps the buffer and does not exit the view.
+type Saver func(date, original, content string) error
 
-const (
-	editUnchanged editOutcome = iota
-	editSaved
-	editCancelled
-)
+func (s Saver) forDate(date string) func(string, string) error {
+	if s == nil {
+		return nil
+	}
+	return func(original, content string) error { return s(date, original, content) }
+}
+
+// editDoneMsg is dispatched after tea.ExecProcess has handed control
+// back from the external editor.
+type editDoneMsg struct {
+	date     string
+	baseline editstate.Baseline
+	path     string
+	cleanup  func()
+	err      error
+}
 
 // externalEditResult distinguishes publication from confirmation of durability.
 // A published replacement must refresh views even when its buffer is retained.
