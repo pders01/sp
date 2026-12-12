@@ -29,6 +29,7 @@ type App struct {
 	mode             AppMode
 	canPop           bool
 	quitting         bool
+	waitSignal       tea.Cmd // Private viewer only; rearmed after failed recovery.
 	templates        []DayTemplate
 	appliedTemplates map[string]map[string]bool
 	applyTemplates   TemplateApplier
@@ -122,7 +123,7 @@ func (a *App) SetPersonalPresence(dates map[string]bool) {
 // Init starts the one application-wide appearance subscription. Both views
 // share its preference/resolution without sharing transient status banners.
 func (a *App) Init() tea.Cmd {
-	return a.cal.Init()
+	return tea.Batch(a.cal.Init(), a.waitSignal)
 }
 
 // Close releases resources held by the sub-views. Safe to call after
@@ -142,6 +143,9 @@ func (a *App) Close() {
 // Update routes the message to the active view, then inspects the
 // view's state machine for drill / pop / quit signals and reacts.
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if a.quitting {
+		return a, nil
+	}
 	if handled, cmd := a.routeTerminalInput(msg); handled {
 		return a, cmd
 	}
@@ -217,9 +221,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	if applied, ok := msg.(templateAppliedMsg); ok {
-		if a.quitting {
-			return a, tea.Quit
-		}
 		return a.finishTemplateApply(applied)
 	}
 	if a.templateChooser != nil {

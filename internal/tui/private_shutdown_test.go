@@ -141,6 +141,51 @@ func TestPrivateEditorUnfinishedNilExitIsNotSuccessful(t *testing.T) {
 	}
 }
 
+func TestPrivateViewerInterruptRetriesBeforeQuitting(t *testing.T) {
+	for _, mode := range []AppMode{ModeCalendar, ModeNotebook} {
+		app := newTestApp(mode)
+		app.cal.SetCursor("2024-01-15")
+		calls := 0
+		app.SetPrivacy(PrivacyHooks{
+			Load: func(string) (PrivatePage, error) { return PrivatePage{Private: "saved"}, nil },
+			Recover: func(_, text string) (string, error) {
+				calls++
+				if text != "draft saved" {
+					t.Error("interrupted viewer changed the draft")
+				}
+				if calls == 1 {
+					return "", errors.New("synthetic recovery failure")
+				}
+				return "retained.age", nil
+			},
+		})
+		app.Update(privacyKey("e"))
+		app.Update(privatePasteMsg("draft "))
+		app.Update(tea.KeyMsg{Type: tea.KeyF1})
+		// Simulate Tea's SIGTERM then SIGINT messages, without sending OS
+		// signals. The second waiter can only run if the first failure rearmed it.
+		signals := make(chan tea.Msg, 2)
+		signals <- tea.QuitMsg{}
+		signals <- tea.InterruptMsg{}
+		close(signals)
+		app.waitSignal = func() tea.Msg { return <-signals }
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		input := newTerminalInput(nil)
+		program := tea.NewProgram(&terminalModel{model: app, input: input}, tea.WithContext(ctx),
+			tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(),
+			tea.WithoutSignalHandler(), tea.WithFilter(input.filter))
+		_, err := program.Run()
+		cancel()
+		if !errors.Is(err, tea.ErrInterrupted) || calls != 2 || !app.IsQuitting() || app.privacy.editor != nil {
+			t.Fatalf("mode %d: recovery calls before Close=%d, exit=%v", mode, calls, err)
+		}
+		app.Close()
+		if calls != 2 || len(app.recoveries) != 1 || app.recoveries[0].Path != "retained.age" {
+			t.Fatal("shutdown lost or duplicated the recovery")
+		}
+	}
+}
+
 func TestPrivateEditorCompletedSaveDoesNotRecoverAgain(t *testing.T) {
 	calls := 0
 	e := newPrivateEditor("2026-02-14", "saved", func(_, _, _ string) error { return nil }, func(_, _ string) (string, error) { calls++; return "unexpected.age", nil })

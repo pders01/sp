@@ -523,10 +523,20 @@ func (a *App) updatePrivacy(msg tea.Msg) (handled bool, cmd tea.Cmd) {
 	if p.editor != nil {
 		e := p.editor
 		_, cmd = e.Update(msg)
+		if _, interrupted := msg.(privateEditorInterruptedMsg); interrupted && !e.done {
+			return true, a.waitSignal
+		}
 		if e.published {
 			a.noteChanged(e.date, "")
 		}
 		if e.done {
+			if errors.Is(e.err, ErrPrivateEditorInterrupted) {
+				// The editor has already sealed any changed draft. Do not
+				// resume browsing or try to seal it again during Close.
+				p.editor = nil
+				a.quitting = true
+				return true, tea.Interrupt
+			}
 			switch {
 			case e.err != nil:
 				a.setPrivacyStatus(e.err.Error())
@@ -1021,8 +1031,13 @@ var ErrPrivateEditorInterrupted = errors.New("private editor interrupted before 
 type privateEditorInterruptedMsg struct{}
 
 func privateEditorSignalFilter(model tea.Model, msg tea.Msg) tea.Msg {
-	if _, quit := msg.(tea.QuitMsg); quit {
-		if editor, ok := model.(*privateEditor); ok && !editor.done {
+	switch msg.(type) {
+	case tea.QuitMsg, tea.InterruptMsg:
+		editor, _ := model.(*privateEditor)
+		if app, ok := model.(*App); ok && app.privacy != nil {
+			editor = app.privacy.editor
+		}
+		if editor != nil && !editor.done {
 			return privateEditorInterruptedMsg{}
 		}
 	}

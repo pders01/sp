@@ -371,9 +371,10 @@ resistance or hide when or how much you write.
 
 ## Edit failures, recovery, and backups
 
-Graceful SIGINT/SIGTERM also attempts draft recovery before standalone writer
-shutdown and reports interruption, not successful saving. If recovery fails, the
-writer remains usable and continues handling later graceful signals so recovery
+Graceful SIGINT/SIGTERM attempts draft recovery before standalone writer
+shutdown and reports interruption, not successful saving. On the current branch
+this also applies to the built-in writer opened from the notebook or calendar.
+If recovery fails, the writer remains usable and handles later signals so recovery
 or explicit save can be retried. This cannot recover from SIGKILL, a lost process,
 or a fatal terminal/runtime failure; keep backups.
 

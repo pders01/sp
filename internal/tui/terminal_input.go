@@ -6,8 +6,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"runtime"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -409,6 +411,30 @@ func RunTerminalProgram(model tea.Model, input *os.File, options ...tea.ProgramO
 	}
 	defer r.clear()
 	options = append(options, tea.WithInput(&terminalFileInput{terminalInput: r, file: input}), tea.WithFilter(r.filter))
+	if app, ok := model.(*App); ok && app.privacy != nil {
+		// Tea's own handler stops on the first signal. A failed draft
+		// recovery keeps this viewer alive and must allow another attempt.
+		signals := make(chan os.Signal, 2)
+		done := make(chan struct{})
+		signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+		defer func() {
+			signal.Stop(signals)
+			close(done)
+			app.waitSignal = nil
+		}()
+		app.waitSignal = func() tea.Msg {
+			select {
+			case sig := <-signals:
+				if sig == os.Interrupt {
+					return tea.InterruptMsg{}
+				}
+				return tea.QuitMsg{}
+			case <-done:
+				return nil
+			}
+		}
+		options = append(options, tea.WithoutSignalHandler())
+	}
 	wrapped := &terminalModel{model: model, input: r}
 	result, err := tea.NewProgram(wrapped, options...).Run()
 	return terminalUnderlying(result), err
