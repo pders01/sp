@@ -1,43 +1,37 @@
-# SP v0.23.0-rc.1
+# SP v0.25.0
 
-Candidate for v0.23.0, adding explicitly opted-in private editing and same-key
-passphrase changes while retaining existing defaults. This prerelease is not
-stable-channel promotion, native platform sign-off or independent security
-approval. See the preflight record for local versus hosted validation evidence.
+This release focuses on faster notebook and calendar startup, more reliable
+navigation, and safer handling of interrupted edits. It does not change the
+daily note format, encryption scheme or default editor.
 
-## New since v0.22.0
+## Changes since v0.24.0
 
-- Explicitly opt in to an embedded Vim-compatible private editor with
-  `sp edit --editor=vim [YYYY-MM-DD]`. Existing notebook/calendar and built-in
-  defaults are unchanged. Privacy must already be enabled; the note limit is
-  1 MiB. Pinned public Wasm/JS assets are linked into the executable: no runtime
-  Node, external editor, user vimrc or filesystem-backed editing buffer.
-- Vim-style movement, visual editing, search, undo/redo, counts, registers and
-  repeat support common note editing. `:w`/Ctrl+S checkpoints encrypted content
-  without losing editor history; `:wq`/F2 finishes. Cancel requests still require
-  consent and durable encrypted recovery for changed drafts. Retained or
-  uncertain input is never silently replayed or treated as discard consent.
-- `sp privacy change-passphrase` explicitly rewraps the **same private key** using
-  exact masked current/new/confirmation input. It requires a fully migrated,
-  enabled store and rechecks policy/metadata at publication. Daily and recovery
-  files are not rewritten. Stop other SP instances first and retain matching
-  metadata with backups. Old metadata/key copies remain usable: this is not
-  key rotation or revocation.
-- Browse shared updates across saved dates without unlocking private text;
-  reading positions and date navigation remain independent from private views.
-- Source-only agent-hook examples and a bounded shared-only MCP stdio experiment
-  use deliberate public shared data. The MCP executable is **not included in
-  release archives**, installed or registered automatically. It requires an
-  explicit existing store and separate exact read/append date grants. External
-  client interoperability is unverified; the adapter is not release-ready.
-- Offline asset checks support the embedded-engine license set. Release archives
-  carry all 15 upstream notices, the application license and the existing
-  cancelreader patch license. Superseded native Neovim/demo prototypes and
-  repository-local notification tooling are removed; native research is archived.
+- **Faster startup.** The viewer checks privacy policy and builds previews in
+  one pass. In a headless benchmark with 5,000 synthetic dates, calendar
+  setup through the first frame and cleanup took 246 ms instead of 747 ms
+  for plaintext stores and 346 ms instead of 1,168 ms for locked stores.
+  These measurements exclude process startup and terminal I/O.
+- **Calendar and notebook.** Wide Unicode previews no longer wrap into
+  duplicate calendar week rows. Selecting a date or opening shared updates
+  with `c` checks for new contributions, even when no update was visible
+  at startup. Visiting an unsaved date does not create a saved marker.
+- **Private writing.** The built-in writer checks the encoded document size,
+  including JSON escaping and template history. It rejects an oversized note
+  rather than opening a blank draft. Leaving a protected personal page drops
+  its decrypted display and keeps its reading position.
+- **Saving and recovery.** Graceful viewer shutdown waits for encrypted
+  recovery of changed private drafts. A failed recovery keeps the draft
+  available for retry. A published save with unconfirmed durability remains
+  distinguishable from a rejected save, including during conflict review.
+  Plaintext editing refuses to save under a changed privacy policy.
+- **Input and templates.** Pasted or malformed input cannot confirm a
+  replacement or submit a previously entered date. Only the active template
+  request can update a day or open an editor. If the external editor is
+  unavailable, the viewer stays open for browsing.
 
-See the [Vim integration guide](https://github.com/pders01/sp/blob/v0.23.0-rc.1/docs/embedded-vim-integration.md),
-[privacy guide](https://github.com/pders01/sp/blob/v0.23.0-rc.1/docs/privacy.md), [key lifecycle record](https://github.com/pders01/sp/blob/v0.23.0-rc.1/docs/key-lifecycle-design.md) and
-[preflight evidence](https://github.com/pders01/sp/blob/v0.23.0-rc.1/docs/release-preflight.md).
+See the [privacy guide](https://github.com/pders01/sp/blob/v0.25.0/docs/privacy.md),
+[embedded Vim guide](https://github.com/pders01/sp/blob/v0.25.0/docs/embedded-vim-integration.md)
+and [benchmark methodology](https://github.com/pders01/sp/blob/v0.25.0/docs/architecture.md#viewer-startup-comparison).
 
 ## Compatibility and privacy limits
 
@@ -62,17 +56,11 @@ See the [Vim integration guide](https://github.com/pders01/sp/blob/v0.23.0-rc.1/
   Stop old writers and back up the store before migration. Re-enable is not a
   passphrase change, data-key rotation, revocation or secure erasure. Command
   templates remain trusted user programs, not sandboxed integrations.
-- User-reported Vim terminal smoke acceptance applies to the earlier integration
-  v2 binary. Later builds have headless checks, not newly attributed manual or
-  cross-platform acceptance. No fresh editor/PTY launch was performed inside pi.
+- The opt-in embedded Vim editor has a 1 MiB note limit. The built-in
+  writer remains the default. The separate experimental shared-only MCP
+  adapter is not included in release archives.
 
-## Candidate publication
-
-The `v0.23.0-rc.1` tag marks a prerelease and skips the stable Homebrew formula
-update. Publication requires explicit owner approval and hosted CI on the exact
-candidate commit. Verify the actual five published platform archives and
-checksums separately; local preflight snapshots are not release assets. Keep
-existing tags unchanged.
+## Building from source
 
 Source builds still require `third_party/cancelreader`; version-suffixed
 `go install ...@version` is unsupported while the local replacement is required.
