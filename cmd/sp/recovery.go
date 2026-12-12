@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/pders01/sp/internal/editor"
+	"github.com/pders01/sp/internal/app"
 	"github.com/pders01/sp/internal/scratchpad"
 	"github.com/pders01/sp/internal/tui"
 	"github.com/spf13/cobra"
@@ -73,13 +73,9 @@ func newRecoverCommand(factory managerFactory) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				ed, err := editor.NewEditor()
-				if err != nil {
-					return err
-				}
 				cfg, notices := loadUIConfiguration()
-				return runApp(mgr, ed, cfg,
-					appStartup{mode: tui.ModeNotebook, recovery: &scratchpad.RecoveryReference{Date: plaintextDate, Path: path}, notices: notices})
+				return runApp(mgr, cfg,
+					app.ViewerOptions{Recovery: &scratchpad.RecoveryReference{Date: plaintextDate, Path: path}, Notices: notices})
 			}
 			_, promptErr := newTerminalPrompt(cmd.InOrStdin(), cmd.ErrOrStderr())
 			if promptErr != nil {
@@ -103,13 +99,13 @@ func newRecoverCommand(factory managerFactory) *cobra.Command {
 			if promptErr != nil {
 				return promptErr
 			}
-			policy, promptErr := recoverySavePolicy(mgr)
+			policy, promptErr := app.RecoverySavePolicy(mgr)
 			if promptErr != nil {
 				return promptErr
 			}
-			caption := policy.caption()
+			caption := policy.Caption()
 			fmt.Fprintln(cmd.ErrOrStderr(), caption+". Review before saving: this replaces private Markdown, not an automatic merge. The recovery file is retained.")
-			return tui.EditRecoveredPrivateWithPolicy(recovery.Date, current.Content, recovery.Content, current.AppliedTemplates, makePolicySaver(mgr, policy), mgr.SealRecovery, makeLoader(mgr), caption, cfg.UI.Theme)
+			return tui.EditRecoveredPrivateWithPolicy(recovery.Date, current.Content, recovery.Content, current.AppliedTemplates, policy.Saver(mgr), mgr.SealRecovery, privateLoader(mgr), caption, cfg.UI.Theme)
 		},
 	}
 	cmd.Flags().BoolVar(&list, "list", false, "List recovery paths without unlocking or reading note text")

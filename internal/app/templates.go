@@ -13,9 +13,9 @@ import (
 	"github.com/pders01/sp/internal/tui"
 )
 
-// ConfigureTemplates defers validation until the user asks for templates.
+// configureTemplates defers validation until the user asks for templates.
 // Both rendering and publication must match the policy at viewer startup.
-func ConfigureTemplates(view *tui.App, mgr *scratchpad.Manager, cfg *config.Config, private bool) {
+func configureTemplates(view *tui.App, mgr *scratchpad.Manager, cfg *config.Config, private bool) {
 	view.SetTemplateResolver(func() error {
 		definitions, err := templateDefinitions(cfg)
 		if err != nil {

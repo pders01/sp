@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/pders01/sp/internal/app"
 	"github.com/pders01/sp/internal/scratchpad"
 	"github.com/pders01/sp/internal/tui"
 )
@@ -38,7 +39,7 @@ func TestArchiveDistinguishesPersonalSharedOnlyAndUnavailable(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(dir, broken+".json"), []byte(`{"date":"2000-01-04","content":42}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	days, applied, err := loadAll(mgr)
+	days, applied, err := app.LoadArchive(mgr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,15 +64,15 @@ func TestProtectedArchiveIsNotRescannedWhenAttachingViews(t *testing.T) {
 	if err := mgr.Append(memoryDate, "Updates", "synthetic", []string{"public preview"}); err != nil {
 		t.Fatal(err)
 	}
-	days, _, err := loadAll(mgr)
+	days, _, err := app.LoadArchive(mgr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	app := tui.NewApp(days, tui.ModeCalendar)
-	defer app.Close()
-	cal, _ := app.Views()
+	view := tui.NewApp(days, tui.ModeCalendar)
+	defer view.Close()
+	cal, _ := view.Views()
 	cal.SetCursor(memoryDate)
-	hooks := makePrivacyHooks(mgr)
+	hooks := app.PrivacyHooks(mgr)
 	inspect := hooks.Inspect
 	calls := 0
 	hooks.Inspect = func(date string) (tui.PublicPage, error) {
@@ -82,12 +83,12 @@ func TestProtectedArchiveIsNotRescannedWhenAttachingViews(t *testing.T) {
 		t.Fatal("calendar requested a decrypted document")
 		return tui.PrivatePage{}, nil
 	}
-	app.SetPrivacy(hooks)
-	app.Update(tea.WindowSizeMsg{Width: 100, Height: 32})
-	if calls != 0 || !strings.Contains(app.View(), "public preview") || strings.Contains(app.View(), "synthetic original") {
+	view.SetPrivacy(hooks)
+	view.Update(tea.WindowSizeMsg{Width: 100, Height: 32})
+	if calls != 0 || !strings.Contains(view.View(), "public preview") || strings.Contains(view.View(), "synthetic original") {
 		t.Fatal("startup rescanned the index or displayed the wrong projection")
 	}
-	app.Update(tea.KeyMsg{Type: tea.KeyLeft})
+	view.Update(tea.KeyMsg{Type: tea.KeyLeft})
 	if calls != 1 || cal.HasData(cal.CursorDate()) {
 		t.Fatal("cursor navigation did not inspect exactly one absent day")
 	}

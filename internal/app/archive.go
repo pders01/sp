@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"errors"
@@ -40,9 +40,9 @@ func makePlaintextLoader(mgr *scratchpad.Manager) func(string) (notebook.Plainte
 	}
 }
 
-// loadAll builds one saved-day snapshot. Never open personal documents
+// LoadArchive builds one saved-day snapshot. Never open personal documents
 // for protected archive previews, even when the session is unlocked.
-func loadAll(mgr *scratchpad.Manager) (*notebook.Index, map[string][]string, error) {
+func LoadArchive(mgr *scratchpad.Manager) (*notebook.Index, map[string][]string, error) {
 	private, err := mgr.PrivacyEnabled()
 	if err != nil {
 		return nil, nil, err

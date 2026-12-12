@@ -11,8 +11,18 @@ import (
 // ReviewExternalRecovery requires an explicit caller-supplied path. Discovery
 // records alone never cause SP to open an external file or launch an editor.
 func (a *App) ReviewExternalRecovery(date, path string) error {
-	if a.privacy != nil || a.nb.editor == nil || a.nb.loader == nil {
+	if a.privacy != nil || a.days.Protected() || a.nb.loader == nil || a.nb.save == nil {
 		return errors.New("plaintext recovery requires a plaintext store and an external editor")
+	}
+	if a.nb.editor == nil {
+		if a.nb.editorProvider == nil {
+			return errors.New("external editor is unavailable")
+		}
+		ed, err := a.nb.editorProvider()
+		if err != nil {
+			return err
+		}
+		a.nb.editor = ed
 	}
 	a.nb.AddPage(date)
 	a.nb.SetCurrentDate(date)

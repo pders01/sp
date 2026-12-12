@@ -7,25 +7,7 @@ import (
 	"github.com/pders01/sp/internal/editor"
 	"github.com/pders01/sp/internal/editstate"
 	"github.com/pders01/sp/internal/scratchpad"
-	"github.com/pders01/sp/internal/tui"
 )
-
-// Inline editing compares the reviewed Markdown, preserving newer shared
-// updates. The store checks this loaded revision and plaintext policy together
-// at publication, without a second archive-wide policy scan.
-func makeExternalSaver(mgr *scratchpad.Manager) tui.Saver {
-	return func(date, original, content string) error {
-		sp, err := mgr.GetByDate(date)
-		if err != nil {
-			return err
-		}
-		if sp.Content != original {
-			return fmt.Errorf("%w: %s; reload before retrying", scratchpad.ErrConflict, date)
-		}
-		sp.Content = content
-		return mgr.SaveWithPrivacyPolicy(sp, false)
-	}
-}
 
 // editAndSave opens the picked date (or today, when empty) in $EDITOR
 // and persists changes when the user actually edited something. Used

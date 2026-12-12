@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	viewer "github.com/pders01/sp/internal/app"
+	"github.com/pders01/sp/internal/app"
 	"github.com/pders01/sp/internal/config"
 	"github.com/pders01/sp/internal/editor"
 	"github.com/pders01/sp/internal/scratchpad"
@@ -111,7 +111,7 @@ func runScratchpad(factory managerFactory, view viewFlags) error {
 		if view.notebook {
 			mode = tui.ModeNotebook
 		}
-		return runApp(mgr, nil, cfg, appStartup{mode: mode, notices: notices})
+		return runApp(mgr, cfg, app.ViewerOptions{Mode: mode, Notices: notices})
 	}
 	printConfigurationNotices(os.Stderr, notices)
 	// Never resolve an external editor for an encrypted store.
@@ -128,80 +128,11 @@ func runScratchpad(factory managerFactory, view viewFlags) error {
 	return editAndSave(mgr, ed, "")
 }
 
-func runApp(mgr *scratchpad.Manager, ed *editor.Editor, cfg *config.Config, options appStartup) error {
+func runApp(mgr *scratchpad.Manager, cfg *config.Config, options app.ViewerOptions) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return errors.New("notebook and calendar require interactive terminal input and output")
 	}
-	days, applied, err := loadAll(mgr)
-	if err != nil {
-		return err
-	}
-	private := days.Protected()
-	app := tui.NewApp(days, options.mode)
-	icons := tui.NewIconSet(cfg.UI.Icons)
-	cal, nb := app.Views()
-	cal.SetIcons(icons)
-	nb.SetIcons(icons)
-	cal.SetThemePref(cfg.UI.Theme)
-	nb.SetThemePref(cfg.UI.Theme)
-	if private {
-		app.SetPrivacy(makePrivacyHooks(mgr))
-	} else {
-		save, load := makeExternalSaver(mgr), makeLoader(mgr)
-		if ed == nil {
-			cal.SetEditorProvider(editor.NewEditor, save, load)
-			nb.SetEditorProvider(editor.NewEditor, save, load)
-		} else {
-			cal.SetEditor(ed, save, load)
-			nb.SetEditor(ed, save, load)
-		}
-		app.SetPlaintextSource(makeSharedInspector(mgr), makePlaintextLoader(mgr))
-	}
-	app.SetTemplateHistory(applied)
-	viewer.ConfigureTemplates(app, mgr, cfg, private)
-	app.SetRecoveryRecorder(mgr.RecordBufferRecovery, mgr.ForgetBufferRecovery)
-	defer func() {
-		app.Close()
-		app.ReportRecoveries(os.Stderr)
-	}()
-	app.SetConfigurationNotices(options.notices)
-	if options.recovery != nil {
-		if err := app.ReviewExternalRecovery(options.recovery.Date, options.recovery.Path); err != nil {
-			return err
-		}
-	}
-
-	if rerr := app.Run(os.Stdin); rerr != nil {
-		if recoveryErr := app.RecoverPrivateEdit(); recoveryErr != nil {
-			return fmt.Errorf("failed to run TUI: %w; %v", rerr, recoveryErr)
-		}
-		return fmt.Errorf("failed to run TUI: %w", rerr)
-	}
-
-	if private {
-		// The private TUI owns its in-memory editor and recovery flow. Never
-		// fall back to an external editor, even if it exits with a selection.
-		return nil
-	}
-
-	// Fallback path for unwired editor: app exits with calendar's
-	// directEdit/selected set or notebook's selected set, expecting
-	// main to run the editor.
-	if cal.GetSelectedDate() != "" && cal.IsDirectEdit() {
-		return editAndSave(mgr, ed, cal.GetSelectedDate())
-	}
-	if d := nb.GetSelectedDate(); d != "" {
-		return editAndSave(mgr, ed, d)
-	}
-	return nil
-}
-
-func makeLoader(mgr *scratchpad.Manager) func(string) (string, error) {
-	return func(date string) (string, error) {
-		sp, err := mgr.GetByDate(date)
-		if err != nil {
-			return "", err
-		}
-		return sp.Content, nil
-	}
+	return app.RunViewer(mgr, cfg, options, os.Stderr, func(view *tui.App) error {
+		return view.Run(os.Stdin)
+	})
 }

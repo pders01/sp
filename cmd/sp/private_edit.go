@@ -1,41 +1,22 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
 
+	"github.com/pders01/sp/internal/app"
 	"github.com/pders01/sp/internal/scratchpad"
 	"github.com/pders01/sp/internal/tui"
 )
 
-func makePrivacyHooks(mgr *scratchpad.Manager) tui.PrivacyHooks {
-	inspect := makeSharedInspector(mgr)
-	return tui.PrivacyHooks{
-		Inspect: inspect, IsUnlocked: mgr.IsUnlocked, Unlock: mgr.Unlock, Lock: mgr.Lock, AsyncUnlock: true,
-		Load: func(date string) (tui.PrivatePage, error) {
-			shared, err := inspect(date)
-			if err != nil {
-				return tui.PrivatePage{}, err
-			}
-			page := tui.PrivatePage{Shared: shared.Shared, HasPrivate: shared.HasPrivate, Locked: !mgr.IsUnlocked()}
-			if page.Locked {
-				return page, nil
-			}
-			private, err := mgr.GetByDate(date)
-			if errors.Is(err, scratchpad.ErrLocked) {
-				page.Locked = true
-				return page, nil
-			}
-			if err != nil {
-				return tui.PrivatePage{}, err
-			}
-			page.Private = private.Content
-			page.Applied = append([]string(nil), private.AppliedTemplates...)
-			return page, nil
-		},
-		Save: makePolicySaver(mgr, saveEncrypted), Recover: mgr.SealRecovery,
+func privateLoader(mgr *scratchpad.Manager) func(string) (string, error) {
+	return func(date string) (string, error) {
+		sp, err := mgr.GetByDate(date)
+		if err != nil {
+			return "", err
+		}
+		return sp.Content, nil
 	}
 }
 
@@ -70,5 +51,5 @@ func editPrivateAndSave(mgr *scratchpad.Manager, pickedDate string, preference .
 	if err != nil {
 		return fmt.Errorf("failed to load private scratchpad: %w", err)
 	}
-	return tui.EditPrivateWithTheme(page.Date, page.Content, page.AppliedTemplates, makePolicySaver(mgr, saveEncrypted), mgr.SealRecovery, makeLoader(mgr), theme)
+	return tui.EditPrivateWithTheme(page.Date, page.Content, page.AppliedTemplates, app.SaveEncrypted.Saver(mgr), mgr.SealRecovery, privateLoader(mgr), theme)
 }

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/pders01/sp/internal/app"
+	"github.com/pders01/sp/internal/config"
 	"github.com/pders01/sp/internal/scratchpad"
 	"github.com/pders01/sp/internal/tui"
 )
@@ -37,7 +39,7 @@ func BenchmarkArchive(b *testing.B) {
 				b.Run("LoadAll", func(b *testing.B) {
 					b.ReportAllocs()
 					for b.Loop() {
-						daysIndex, _, err := loadAll(mgr)
+						daysIndex, _, err := app.LoadArchive(mgr)
 						if err != nil {
 							b.Fatal(err)
 						}
@@ -47,35 +49,29 @@ func BenchmarkArchive(b *testing.B) {
 					}
 				})
 				b.Run("CalendarStep", func(b *testing.B) {
-					index, _, err := loadAll(mgr)
+					cfg := config.Default()
+					cfg.UI.Theme = tui.ThemePrefDark
+					view, err := app.NewViewer(mgr, cfg, tui.ModeCalendar)
 					if err != nil {
 						b.Fatal(err)
 					}
-					app := tui.NewApp(index, tui.ModeCalendar)
-					defer app.Close()
-					cal, nb := app.Views()
-					cal.SetThemePref(tui.ThemePrefDark)
-					nb.SetThemePref(tui.ThemePrefDark)
-					if locked {
-						app.SetPrivacy(makePrivacyHooks(mgr))
-					} else {
-						app.SetPlaintextSource(makeSharedInspector(mgr), makePlaintextLoader(mgr))
-					}
+					defer view.Close()
+					cal, _ := view.Views()
 					// Use two known, populated dates, independent of today's date.
 					pair := [...]string{"2000-01-15", "2000-01-16"}
 					for _, date := range pair {
-						if index.Preview(date) == "" {
-							b.Fatalf("missing calendar preview on %s", date)
+						if !cal.HasData(date) {
+							b.Fatalf("missing calendar date on %s", date)
 						}
 					}
 					cal.SetCursor(pair[0])
-					app.Update(tea.WindowSizeMsg{Width: 100, Height: 32})
+					view.Update(tea.WindowSizeMsg{Width: 100, Height: 32})
 					keys := [...]tea.KeyMsg{{Type: tea.KeyRight}, {Type: tea.KeyLeft}}
 					i := 0
 					b.ReportAllocs()
 					for b.Loop() {
-						app.Update(keys[i%2])
-						_ = app.View()
+						view.Update(keys[i%2])
+						_ = view.View()
 						i++
 					}
 					if cal.CursorDate() != pair[i%2] {

@@ -169,7 +169,7 @@ func TestPrivacyStatusRejectsCorruptKeyMetadata(t *testing.T) {
 	if _, _, err := testCLI(func() (*scratchpad.Manager, error) { return mgr, nil }, "privacy", "status"); err == nil {
 		t.Fatal("status accepted corrupt key metadata")
 	}
-	if _, _, err := loadAll(mgr); err == nil {
+	if _, _, err := app.LoadArchive(mgr); err == nil {
 		t.Fatal("preview loader accepted corrupt key metadata")
 	}
 }
@@ -349,7 +349,7 @@ func TestPrivatePreviewsAndHooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	mgr.Lock()
-	hooks := makePrivacyHooks(mgr)
+	hooks := app.PrivacyHooks(mgr)
 	page, err := hooks.Load(date)
 	if err != nil {
 		t.Fatal(err)
@@ -367,7 +367,7 @@ func TestPrivatePreviewsAndHooks(t *testing.T) {
 		if inspectErr != nil || !public.HasPrivate || !strings.Contains(public.Shared, "shared preview") || strings.Contains(public.Shared, "private preview sentinel") {
 			t.Fatalf("public inspection unlocked=%v: %+v, %v", unlock, public, inspectErr)
 		}
-		days, applied, loadErr := loadAll(mgr)
+		days, applied, loadErr := app.LoadArchive(mgr)
 		if loadErr != nil {
 			t.Fatal(loadErr)
 		}
@@ -423,7 +423,7 @@ func TestPartialPrivacyNeverPreviewsLegacyPrivateContent(t *testing.T) {
 	if !strings.Contains(status.String(), date) || strings.Contains(status.String(), "legacy private sentinel") {
 		t.Fatalf("opt-in partial migration listing = %q", status.String())
 	}
-	hooks := makePrivacyHooks(mgr)
+	hooks := app.PrivacyHooks(mgr)
 	page, managerErr := hooks.Load(date)
 	if managerErr != nil || !page.Locked || !page.HasPrivate || page.Private != "" || strings.Contains(page.Shared, "legacy private sentinel") {
 		t.Fatalf("locked legacy page = %+v, %v", page, managerErr)
@@ -438,7 +438,7 @@ func TestPartialPrivacyNeverPreviewsLegacyPrivateContent(t *testing.T) {
 		if inspectErr != nil || !public.HasPrivate || strings.Contains(public.Shared, "legacy private sentinel") {
 			t.Fatalf("public legacy inspection unlocked=%v: %+v, %v", unlocked, public, inspectErr)
 		}
-		days, _, loadErr := loadAll(mgr)
+		days, _, loadErr := app.LoadArchive(mgr)
 		if loadErr != nil || strings.Contains(days.Preview(date), "legacy private sentinel") || days.Plaintext(date) != "" {
 			t.Fatalf("legacy preview exposed personal data or failed, unlocked=%v: %v", unlocked, loadErr)
 		}

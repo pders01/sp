@@ -33,7 +33,7 @@ func TestPrivacyValidationHistoryAndConcurrentSharedAppend(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	hooks := makePrivacyHooks(mgr)
+	hooks := app.PrivacyHooks(mgr)
 	for _, unlocked := range []bool{false, true} {
 		mgr.Lock()
 		if unlocked {
@@ -41,7 +41,7 @@ func TestPrivacyValidationHistoryAndConcurrentSharedAppend(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		days, applied, err := loadAll(mgr)
+		days, applied, err := app.LoadArchive(mgr)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -107,7 +107,7 @@ func TestPrivacyValidationRecoveryRoundTripAndSharedPreservation(t *testing.T) {
 	if err := mgr.EnablePrivacy([]byte(passphrase)); err != nil {
 		t.Fatal(err)
 	}
-	hooks := makePrivacyHooks(mgr)
+	hooks := app.PrivacyHooks(mgr)
 	mgr.Lock()
 	path, err := hooks.Recover(date, recovered)
 	if err != nil {
@@ -169,7 +169,7 @@ func TestPrivacyValidationSharedOnlyCLIStaysLocked(t *testing.T) {
 	if err != nil || len(status.EncryptedDates) != 0 || !reflect.DeepEqual(status.SharedOnlyDates, []string{date}) {
 		t.Fatalf("append unexpectedly created private payload: %+v, %v", status, err)
 	}
-	page, err := makePrivacyHooks(mgr).Load(date)
+	page, err := app.PrivacyHooks(mgr).Load(date)
 	if err != nil || page.Private != "" || page.HasPrivate || !page.Locked || !strings.Contains(page.Shared, "historical public bullet") {
 		t.Fatalf("shared-only notebook projection = %+v, %v", page, err)
 	}
@@ -206,7 +206,7 @@ func TestPrivacyValidationPrivateTemplatePreservesSharedArea(t *testing.T) {
 		t.Fatalf("private template modified public area: before=%+v after=%+v err=%v", sharedBefore, sharedAfter, err)
 	}
 	mgr.Lock()
-	days, applied, err := loadAll(mgr)
+	days, applied, err := app.LoadArchive(mgr)
 	if err != nil || days.Preview(date) != sharedBefore.Content || days.Plaintext(date) != "" || len(applied) != 0 {
 		t.Fatalf("private template leaked into archive projection: %v, %v", applied, err)
 	}

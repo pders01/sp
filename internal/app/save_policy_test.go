@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"context"
@@ -6,11 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/pders01/sp/internal/app"
+	"github.com/pders01/sp/internal/scratchpad"
 	"github.com/pders01/sp/internal/templates"
 	"github.com/pders01/sp/internal/tui"
-
-	"github.com/pders01/sp/internal/scratchpad"
 )
 
 func TestRecoverySavePolicyTracksEnabledAndDisabledStore(t *testing.T) {
@@ -19,7 +17,7 @@ func TestRecoverySavePolicyTracksEnabledAndDisabledStore(t *testing.T) {
 		t.Fatal(managerErr)
 	}
 	defer mgr.Lock()
-	if got, err := recoverySavePolicy(mgr); err != nil || got != savePlaintext || got.caption() != "Saving as plaintext" {
+	if got, err := RecoverySavePolicy(mgr); err != nil || got != SavePlaintext || got.Caption() != "Saving as plaintext" {
 		t.Fatalf("legacy policy %v %v", got, err)
 	}
 	externalSave := makeExternalSaver(mgr)
@@ -28,18 +26,18 @@ func TestRecoverySavePolicyTracksEnabledAndDisabledStore(t *testing.T) {
 	if err := mgr.EnablePrivacy(secret); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := recoverySavePolicy(mgr); err != nil || got != saveEncrypted || got.caption() != "Saving encrypted" {
+	if got, err := RecoverySavePolicy(mgr); err != nil || got != SaveEncrypted || got.Caption() != "Saving encrypted" {
 		t.Fatalf("enabled policy %v %v", got, err)
 	}
 	if err := externalSave("2026-01-01", "", "stale external draft"); !errors.Is(err, scratchpad.ErrPrivacyPolicyChanged) {
 		t.Fatalf("external editor followed changed store policy: %v", err)
 	}
-	privateSave := makePrivacyHooks(mgr).Save
-	privateTemplates := app.TemplateApplier(mgr, []templates.Definition{{ID: "one", Name: "One", File: filepath.Join(t.TempDir(), "must-not-read.md")}}, true)
+	privateSave := PrivacyHooks(mgr).Save
+	privateTemplates := TemplateApplier(mgr, []templates.Definition{{ID: "one", Name: "One", File: filepath.Join(t.TempDir(), "must-not-read.md")}}, true)
 	if err := mgr.DisablePrivacy(secret); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := recoverySavePolicy(mgr); err != nil || got != savePlaintext || got.caption() != "Saving as plaintext" {
+	if got, err := RecoverySavePolicy(mgr); err != nil || got != SavePlaintext || got.Caption() != "Saving as plaintext" {
 		t.Fatalf("disabled policy %v %v", got, err)
 	}
 	if err := privateSave("2026-01-01", "", "PRIVATE_MUST_NOT_BECOME_PLAINTEXT"); !errors.Is(err, scratchpad.ErrPrivacyPolicyChanged) {
