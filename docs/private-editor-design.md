@@ -388,7 +388,7 @@ unvalidated; the prototype is not an interactive RPC/UI integration.
 ## Required session lifecycle
 
 These are full frontend integration requirements, not a claim that the headless
-lifecycle experiment implements an interactive workflow. Reuse current [policy-aware saving](../cmd/sp/recovery_policy.go),
+lifecycle experiment implements an interactive workflow. Reuse current [policy-aware saving](../internal/app/save_policy.go),
 [publication locks/revisions](../internal/scratchpad/scratchpad.go),
 [policy checks](../internal/scratchpad/save_policy.go) and
 [encrypted recovery](../internal/scratchpad/privacy.go), rather than a parallel

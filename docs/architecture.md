@@ -2,10 +2,12 @@
 
 ## Where changes belong
 
-- `cmd/sp` selects the operation and wires configuration, storage and editors.
-  A recovery review captures a **save policy** and gives the writer a saver
-  bound to that policy. The caption is for the reader, not an instruction to
-  the saver. An encrypted artifact can be reviewed after privacy is disabled.
+- `cmd/sp` parses flags, selects an operation, loads configuration and checks
+  terminal descriptors. Each root command owns its flags and manager factory.
+- `internal/app` assembles viewers and adapts storage to the UI. A recovery
+  review captures a **save policy** and gives the writer a saver bound to
+  that policy. The caption is for the reader, not an instruction to the saver.
+  An encrypted artifact can be reviewed after privacy is disabled.
 - `internal/scratchpad` owns daily records, shared contributions, encryption,
   revision checks, publication and recovery artifacts. The store rechecks the
   reviewed policy under lock, even for a missing date. Keep the checks for
@@ -14,23 +16,56 @@
   managers, keys or terminal models. Calendar and notebook share this index.
 - `internal/editstate` defines how a save changes the comparison baseline
   and what counts as a confirmed recovery. It holds no editor, keys or manager.
-- `internal/tui` owns terminal interactions and display state. `App.Update`
-  handles literal input before shortcuts, gives both views each resize once,
-  and routes privacy-session messages before the chooser and writer. The
-  standalone writer also handles its own resize. Writer notices carry a kind
-  and diagnostic; neither a storage error nor a recovery path determines the
-  kind by its wording.
+- `internal/terminal` owns the byte adapter, Bubble Tea transport, literal
+  paste and rejection events, and child process handoff. It has no first-party
+  dependencies and knows nothing about editors, keys for encryption or notes.
+- `internal/tui` owns navigation, input focus and display state. Writer notices
+  carry a kind and diagnostic; neither a storage error nor a recovery path
+  determines the kind by its wording.
 - `internal/sharedmcp` uses a narrow shared-store interface. It does not need
   the viewer, private editor or key lifecycle to read and append shared text.
+
+## Viewer startup, routing and shutdown
+
+`app.NewViewer` loads the archive, wires both views and installs the editor and
+template callbacks without starting a terminal. A protected viewer never gets
+an external editor provider. Plaintext readers and external edits share a
+loader that rejects encrypted revisions. Template definitions are resolved
+only on request; the applier checks the startup policy before rendering and
+the store checks it again at publication.
+
+`app.RunViewer` owns the session, including explicit plaintext recovery review.
+The CLI supplies the terminal runner and report destination. An abnormal return
+attempts private draft recovery before teardown. Close waits for owned work
+and locks the private session; retained paths and cleanup warnings are reported
+afterward. The runner does not launch a second editor on exit.
+
+`internal/tui/routing.go` derives focus from the live models, not a second
+stack of modal state. Both rendering and dispatch consult that same decision.
+
+- Apply resize, appearance, status expiry and background completions separately
+  from shortcuts. A resize reaches each base view once. A prompt must not
+  swallow a pending external edit result.
+- Treat paste and decoded batches as data before testing any shortcut. Help,
+  review, find and date entry own their keys. Only the visible view can block
+  a session shortcut; the shared reader cannot initiate editing.
+- An unlock prompt owns one pending action and date. Authentication failure
+  preserves that intent, cancellation clears it, and only the matching job
+  can resume it. A duplicate completion cannot open a second writer.
+
+`terminal.Run` retains caller ownership of the input file. The model decides
+how to handle a graceful signal and whether Escape ended the session before a
+following control key can be delivered. `terminal.Replay` exercises the same
+filter with synthetic input and no interactive terminal.
 
 ## Editor boundaries
 
 The built-in writer lives in `internal/tui`. The embedded Vim implementation
 in `internal/embeddedvim` depends on `internal/editorcore`, not on the store or
 viewer. `internal/privateedit` owns the embedded editing workflow;
-`internal/editorterminal` drives it and currently uses `internal/tui` for
-terminal transport. The CLI supplies the concrete implementation. Do not make
-all editors implement the embedded editor's UI just to share save rules.
+`internal/editorterminal` drives it without importing the viewer. Both use
+`internal/terminal` for transport. The CLI supplies the concrete editor.
+Do not make all editors implement the embedded editor's UI to share save rules.
 
 `TestEditorPackageBoundaries` checks direct first-party imports in production
 files of these editor packages, including platform-specific files. It does
@@ -64,11 +99,12 @@ The caller still owns the draft and the authority to publish it:
   snapshots and uses a generation-bound publisher. A change of authenticated
   key generation invalidates a prepared save. Its result records **prior**
   publication even if a later retry or cleanup fails.
-- `cmd/sp/external_edit.go` binds external saves to plaintext. A one-shot
-  edit checks the exact original record revision. Inline editing compares
-  reviewed Markdown, preserving newer shared updates, then checks the loaded
-  revision at publication. The TUI retains failed buffers and uses a fresh
-  buffer for review retries.
+- External saves are bound to plaintext. The one-shot editor in
+  `cmd/sp/external_edit.go` checks the exact original record revision.
+  Inline editing in `internal/app/editors.go` compares reviewed Markdown,
+  preserving newer shared updates, then checks the loaded revision at
+  publication. The TUI retains failed buffers and uses a fresh buffer for
+  review retries.
 
 Encrypted recovery is separate from note publication. A public recipient can
 still seal a draft after relock. `editstate.Recovery` requires a nonempty
@@ -80,7 +116,7 @@ ownership so deferred cleanup cannot seal the same draft again.
 
 ### Ownership and transitions
 
-`cmd/sp/archive.go` builds one `notebook.Index`. For plaintext stores,
+`internal/app/archive.go` builds one `notebook.Index`. For plaintext stores,
 `Scratchpad.SharedSnapshot` supplies presence and shared content from the
 same revision as the personal text. Protected archives use only `ReadShared`,
 even while unlocked. Attaching the views does not inspect the archive again.

@@ -189,9 +189,10 @@ operations and explicitly reviewed public text, not transcripts or private reads
   Escape cancels the viewer's unlock prompt. The calling operation continues
   unlocked only after successful completion; cancellation/signals wait and lock
   before returning.
-  No secret is passed to a shell. The viewer, standalone unlock and writer share
-  a raw byte owner before Tea's decoder. Marked paste remains literal (including
-  CRLF, tabs and valid U+FFFD); malformed/oversize paste is rejected atomically.
+  No secret is passed to a shell. The viewer, standalone unlock, writer and
+  embedded editor share a raw byte owner before Tea's decoder. Marked paste
+  remains literal (including CRLF, tabs and valid U+FFFD); malformed or
+  oversized paste is rejected atomically.
   Secret input additionally rejects controls rather than authenticating a
   normalized prefix. A lone Escape resolves after a short bounded delay;
   incomplete protocol prefixes remain quarantined so their controls cannot
@@ -421,8 +422,8 @@ the path and keeps the live draft for retry.
 For a private save conflict, repeated Ctrl+S attempts are blocked until review.
 Press **F2** to compare the current saved text with the in-memory draft. Select
 `d` (use the draft as a replacement) or `r` (reload saved text), then confirm with
-a separate **physical Enter**. A letter alone or literal/bracketed-paste Enter
-text does not authorize the action. Draft replacement still requires Ctrl+S afterward and checks for
+a separate **physical Enter**. Marked paste cannot select or confirm a
+replacement. Draft replacement still requires Ctrl+S afterward and checks for
 further concurrent changes. Reloading first seals the exact draft in encrypted
 recovery; if that fails, SP keeps the draft/editor open. Escape closes review
 without changing either note. Comparison text never enters public view caches.
@@ -436,8 +437,10 @@ The old failed buffer remains intact. Missing/nonregular buffers cannot authoriz
 a draft replacement; saved text can still be reloaded. No listed path is opened
 automatically, and no automatic merging or plaintext fallback is introduced.
 External edits require a plaintext store at publication as well as at startup.
-If privacy is enabled while editing, the save is refused. The existing external
-buffer remains **plaintext**; protect it until you have recovered your work.
+A plaintext viewer refuses to open an encrypted revision in an external editor,
+even if the manager is unlocked. If privacy is enabled while editing, the
+save is refused. The existing external buffer remains **plaintext**; protect
+it until you have recovered your work.
 
 An encrypted recovery file is not a successful note save, automatic merge, or
 permanent backup. Preserve it with the associated global metadata and resolve
