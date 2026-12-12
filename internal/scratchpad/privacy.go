@@ -145,20 +145,25 @@ func (m *Manager) privacyDates() ([]string, error) {
 	return dates, nil
 }
 
+// readPolicy alone never authorizes plaintext: callers must also rule out
+// orphan ciphertext across all canonical date paths.
+func (m *Manager) readPolicy() (protected bool, fingerprint [sha256.Size]byte, err error) {
+	metadata, fingerprint, err := m.readMetadata()
+	if err != nil || metadata == nil {
+		return false, fingerprint, err
+	}
+	if metadata.State == "decrypting" {
+		return true, fingerprint, ErrPrivacyDecrypting
+	}
+	return metadata.State != "disabled", fingerprint, nil
+}
+
 // PrivacyEnabled reads metadata afresh and fails closed on corruption. Without
 // metadata, encrypted pages are an error, not permission to write plaintext.
 func (m *Manager) PrivacyEnabled() (bool, error) {
-	metadata, _, err := m.readMetadata()
-	if err != nil {
-		return false, err
-	}
-	if metadata != nil {
-		switch metadata.State {
-		case "decrypting":
-			return true, ErrPrivacyDecrypting
-		case "":
-			return true, nil
-		}
+	enabled, _, err := m.readPolicy()
+	if err != nil || enabled {
+		return enabled, err
 	}
 	dates, err := m.privacyDates()
 	if err != nil {
@@ -174,7 +179,7 @@ func (m *Manager) PrivacyEnabled() (bool, error) {
 			return false, err
 		}
 		if _, err := header.checkPlaintext(date); err != nil {
-			return false, err
+			return false, fmt.Errorf("inspect %s: %w", date, err)
 		}
 	}
 	return false, nil
@@ -189,7 +194,7 @@ func (h *recordHeader) checkPlaintext(date string) (*diskRecord, error) {
 	}
 	r, err := h.decode(date)
 	if err != nil {
-		return nil, fmt.Errorf("inspect %s: %w", date, err)
+		return nil, err
 	}
 	if r.Private != nil {
 		return nil, errors.New("encrypted scratchpad exists without an active privacy policy; restore metadata or resume sp privacy disable")
