@@ -387,7 +387,7 @@ func (c *Calendar) View() (view string) {
 // and budget for terminals that display a joined glyph as separate runes.
 func fitMonthRow(line string, width int) string {
 	columns, keep := 0, 0
-	for rest := line; len(rest) > 0; {
+	for rest := line; rest != ""; {
 		cluster, cells, n, _ := ansi.DecodeSequence(rest, ansi.NormalState, nil)
 		rest = rest[n:]
 		if cells == 0 { // Styling does not consume columns.
