@@ -14,6 +14,23 @@ func chooseReview(e *privateEditor, action string) {
 	e.Update(tea.KeyMsg{Type: tea.KeyEnter})
 }
 
+func TestStandaloneReviewRequiresPhysicalChoiceAndConfirmation(t *testing.T) {
+	e := newPrivateEditor("2026-01-01", "base", nil, nil)
+	e.input.SetValue("draft")
+	e.conflicted = true
+	e.review = newDraftReview(e.date, "new", "draft", 80, 24)
+	e.Update(tea.KeyMsg{Type: tea.KeyRunes, Paste: true, Runes: []rune{'d'}})
+	e.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if e.review == nil || e.review.selected != 0 {
+		t.Fatal("pasted letter selected a replacement")
+	}
+	e.Update(privacyKey("d"))
+	e.Update(tea.KeyMsg{Type: tea.KeyEnter, Paste: true})
+	if e.review == nil || !e.conflicted || e.baseline.Text != "base" {
+		t.Fatal("paste-marked Enter authorized the replacement")
+	}
+}
+
 func TestPrivateConflictRequiresReviewAndStillChecksConcurrentChanges(t *testing.T) {
 	current, saves, seals := "base", 0, 0
 	e := newPrivateEditor("2026-01-01", current, func(_ string, original, draft string) error {

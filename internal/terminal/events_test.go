@@ -42,6 +42,9 @@ func TestTerminalLiteralPaste(t *testing.T) {
 }
 
 func TestTerminalRejectionBridge(t *testing.T) {
+	if _, rejected := Rejection(tea.KeyMsg{Type: tea.KeyEnter, Paste: true}); !rejected {
+		t.Fatal("paste-marked control became a physical key")
+	}
 	const reason = "NUL input rejected; re-enter the complete input."
 	r := newTerminalInput(strings.NewReader("\x00"))
 	defer r.clear()

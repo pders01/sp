@@ -19,6 +19,21 @@ func jumpToDate(t *testing.T, app *App, date string) {
 	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
 }
 
+func TestDateJumpRejectedTransportCannotSubmitPriorDate(t *testing.T) {
+	app := workflowApp(t, ModeCalendar, map[string]string{"2026-01-01": "saved"})
+	before := app.cal.CursorDate()
+	runTerminalBytes(t, app, "d"+bracket("2024-02-29")+bracket("\xff")+"\r", 1)
+	if app.dateJump == nil || !app.dateJump.rejected || app.cal.CursorDate() != before {
+		t.Fatal("Enter after a malformed paste submitted the older date")
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
+	app.Update(privatePasteMsg("2024-02-29"))
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if app.dateJump != nil || app.cal.CursorDate() != "2024-02-29" {
+		t.Fatal("clearing rejected input did not restore date entry")
+	}
+}
+
 func TestDateJumpRejectsInvalidAndNoncanonicalInputWithoutNavigation(t *testing.T) {
 	for _, value := range []string{"2025-02-29", "2026-02-30", "2026-2-03", "2026/02/03", " 2026-02-03", "2026-02-03\n", "２０２６-02-03", "enter", "q", strings.Repeat("1", 100000)} {
 		app := workflowApp(t, ModeCalendar, map[string]string{"2026-01-01": "saved"})

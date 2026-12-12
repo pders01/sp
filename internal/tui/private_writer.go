@@ -150,6 +150,12 @@ func (e *privateEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if e.rejectTerminalInput(msg) {
 		return e, nil
 	}
+	// Standalone writing has no App router to isolate decoded paste from
+	// help and review keys. Normalize it before any key handler sees it.
+	text, pasted := terminal.LiteralPaste(msg)
+	if pasted {
+		msg = terminal.PasteMsg(text)
+	}
 	if _, interrupted := msg.(privateEditorInterruptedMsg); interrupted {
 		// Signals own shutdown even while help/find/review owns ordinary keys.
 		// Failed recovery must leave the live editor available for a retry.
@@ -286,7 +292,7 @@ func (e *privateEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			e.confirm = false
 		}
 	}
-	if _, pasted := terminal.LiteralPaste(msg); pasted {
+	if pasted {
 		e.confirm = false
 	}
 	var cmd tea.Cmd

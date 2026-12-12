@@ -50,6 +50,11 @@ func LiteralPaste(msg tea.Msg) (string, bool) {
 // Rejection returns the byte adapter's existing fixed rejection reason.
 // It exposes neither rejected input nor parser state.
 func Rejection(msg tea.Msg) (string, bool) {
+	// Never treat a synthetic paste-marked control key as a physical
+	// command. Valid decoded paste arrives as KeyRunes, even for controls.
+	if key, ok := msg.(tea.KeyMsg); ok && key.Paste && key.Type != tea.KeyRunes {
+		return "Invalid pasted key; re-enter the complete input.", true
+	}
 	if rejected, ok := msg.(RejectedMsg); ok {
 		return rejected.Reason, true
 	}

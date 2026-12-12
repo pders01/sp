@@ -22,7 +22,7 @@ func (a *App) routeTerminalInput(msg tea.Msg) (bool, tea.Cmd) {
 			return true, nil
 		}
 		if bad {
-			a.dateJump.err = rejected
+			a.dateJump.err, a.dateJump.rejected = rejected, true
 			return true, nil
 		}
 		_, cmd := a.updateDateJump(terminal.PasteMsg(text))
