@@ -44,7 +44,22 @@ func (m *Manager) ReadShared(date string) (*SharedPage, error) {
 	if r.Private != nil && metadata == nil {
 		return nil, errors.New("encrypted scratchpad exists but privacy metadata is missing")
 	}
-	return &SharedPage{Date: date, Exists: true, Content: r.Agent.Content, HasPrivate: r.Private != nil || r.legacy != nil, Legacy: r.legacy != nil}, nil
+	page := r.sharedPage()
+	return &page, nil
+}
+
+// SharedSnapshot reports the public portion of the revision already loaded
+// or published. Unsaved changes and later appends are not part of this view.
+// Use ReadShared instead when no personal document is needed.
+func (s *Scratchpad) SharedSnapshot() SharedPage {
+	if s.disk == nil {
+		return SharedPage{Date: s.Date}
+	}
+	return s.disk.sharedPage()
+}
+
+func (r *diskRecord) sharedPage() SharedPage {
+	return SharedPage{Date: r.Date, Exists: true, Content: r.Agent.Content, HasPrivate: r.Private != nil || r.legacy != nil, Legacy: r.legacy != nil}
 }
 
 // HasPrivacyIdentity inspects validated metadata only, including the retained

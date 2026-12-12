@@ -138,6 +138,42 @@ func TestConcurrentSharedAppends(t *testing.T) {
 	}
 }
 
+func TestSharedSnapshotTracksLoadedRevision(t *testing.T) {
+	m := setupTestManager(t)
+	const date = "2024-01-02"
+	note, err := m.GetByDate(date)
+	if err != nil || note.SharedSnapshot() != (SharedPage{Date: date}) {
+		t.Fatalf("absent date: %v", err)
+	}
+	if err = m.Append(date, "Updates", "agent", []string{"shared only"}); err != nil {
+		t.Fatal(err)
+	}
+	if note.SharedSnapshot().Exists {
+		t.Fatal("snapshot followed a later append")
+	}
+	note, err = m.GetByDate(date)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, err := m.ReadShared(date)
+	if err != nil || shared.HasPrivate || note.SharedSnapshot() != *shared {
+		t.Fatalf("shared-only snapshot disagrees with public inspection: %v", err)
+	}
+	note.Content = "unsaved personal text"
+	note.Agent.Content = "unsaved update"
+	if note.SharedSnapshot() != *shared {
+		t.Fatal("unsaved changes entered the public snapshot")
+	}
+	note.Agent.Content, note.Content = shared.Content, ""
+	if err = m.Save(note); err != nil {
+		t.Fatal(err)
+	}
+	shared, err = m.ReadShared(date)
+	if err != nil || !shared.HasPrivate || note.SharedSnapshot() != *shared {
+		t.Fatalf("empty personal publication did not advance snapshot: %v", err)
+	}
+}
+
 func TestSharedOnlyAndLegacyNonDisclosure(t *testing.T) {
 	m := setupTestManager(t)
 	note := &Scratchpad{Date: "2024-01-01", Content: "legacy private", AppliedTemplates: []string{"secret-id"}, Created: time.Now()}
