@@ -252,7 +252,11 @@ operations and explicitly reviewed public text, not transcripts or private reads
   navigation changes.
 - Private previews are not automatically decrypted across the calendar/history.
   Private decryption is lazy for the current page after unlock, not a bulk
-  background preload. Shared content and public metadata are not private previews.
+  background preload. The calendar and shared reader use the same public day
+  index, which never holds decrypted Markdown. Leaving the personal reader
+  for either view drops its decrypted document and rendered lines, keeping
+  the reading offset for a fresh load on return. This is not a session lock
+  or a guarantee of secure memory erasure. Use Ctrl+L to lock the session.
 
 Use the explicit reversal above rather than deleting `privacy.json` to disable
 privacy. Passphrase-change/rotation and MCP access remain deferred; this design
