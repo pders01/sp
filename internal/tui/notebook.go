@@ -60,6 +60,7 @@ type Notebook struct {
 	privatePage        *PrivatePage
 	privateDate        string
 	sharedContents     map[string]string
+	inspectShared      func(string) (PublicPage, error)
 	shared             *sharedUpdates
 	sharedPositions    map[string]int  // Read-only shared offsets; never private text.
 	sharedInspections  map[string]bool // Present: authoritative public result; false: unavailable.
@@ -88,6 +89,7 @@ func newNotebookAt(pages []string, today string) *Notebook {
 		drafts:            make(map[string]editDoneMsg),
 		positions:         make(map[string]int),
 		personalDates:     make(map[string]bool),
+		sharedContents:    make(map[string]string),
 		sharedPositions:   make(map[string]int),
 		sharedInspections: make(map[string]bool),
 		current:           notebookStartIndex(owned, today),

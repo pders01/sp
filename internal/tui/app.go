@@ -110,6 +110,12 @@ func (a *App) SetSharedContents(contents map[string]string) {
 	a.nb.updateViewportContent()
 }
 
+// SetSharedInspector lets plaintext viewers refresh public updates without
+// opening the personal note. Privacy mode installs its own inspector.
+func (a *App) SetSharedInspector(inspect func(string) (PublicPage, error)) {
+	a.nb.inspectShared = inspect
+}
+
 // SetPersonalPresence supplies public presence metadata for plaintext pages.
 // A saved empty note is not an absent note or a shared-only day.
 func (a *App) SetPersonalPresence(dates map[string]bool) {
@@ -270,7 +276,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (a *App) updateCalendar(msg tea.Msg) (tea.Model, tea.Cmd) {
+	previous := a.cal.CursorDate()
 	_, cmd := a.cal.Update(msg)
+	if date := a.cal.CursorDate(); date != "" && date != previous {
+		a.refreshPublicPage(date)
+	}
 
 	if a.cal.quitting {
 		a.quitting = true
@@ -296,6 +306,7 @@ func (a *App) updateCalendar(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (a *App) drillToNotebook(date string) {
 	a.nb.AddPage(date)
 	a.nb.SetCurrentDate(date)
+	a.refreshPublicPage(date)
 	a.mode = ModeNotebook
 	a.refreshPrivatePage()
 }
@@ -304,13 +315,11 @@ func (a *App) updateNotebook(msg tea.Msg) (tea.Model, tea.Cmd) {
 	previousDate, wasShared := a.nb.GetCurrentPage(), a.nb.sharedActive()
 	_, cmd := a.nb.Update(msg)
 	dateChanged := a.nb.GetCurrentPage() != previousDate
-	if a.nb.sharedActive() {
-		if a.privacy != nil && (dateChanged || !wasShared) {
-			// Browsing public updates must not load private notes, even in an
-			// already-unlocked session. Refresh the public result on each visit.
-			a.refreshPublicPage(a.nb.GetCurrentPage())
-		}
-	} else if dateChanged || (wasShared && !a.nb.IsQuitting()) {
+	if dateChanged || (a.nb.sharedActive() && !wasShared) {
+		// Refresh on selection and on explicit entry, even without a cached hint.
+		a.refreshPublicPage(a.nb.GetCurrentPage())
+	}
+	if !a.nb.sharedActive() && (dateChanged || (wasShared && !a.nb.IsQuitting())) {
 		// Explicit return loads the selected personal day, including same-date
 		// returns where the public data may have changed while reading.
 		a.refreshPrivatePage()

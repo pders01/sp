@@ -149,6 +149,60 @@ func TestSharedFreshInspectionOverridesPrivateCacheRemovalAndFailure(t *testing.
 	}
 }
 
+func TestSharedRefreshAfterFirstExternalAppend(t *testing.T) {
+	const date = "2024-01-15"
+	for _, private := range []bool{false, true} {
+		t.Run(fmt.Sprintf("privacy=%t", private), func(t *testing.T) {
+			app := newTestApp(ModeCalendar)
+			defer app.Close()
+			app.cal.SetCursor(date)
+			store := &workflowPrivateStore{
+				private: map[string]string{date: "PRIVATE_NOTE"},
+				shared:  make(map[string]string),
+			}
+			if private {
+				app.SetPrivacy(store.hooks())
+			} else {
+				app.nb.SetPageContent(date, store.private[date])
+				app.cal.MarkDate(date, store.private[date])
+				app.SetSharedInspector(store.hooks().Inspect)
+			}
+			app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+			if app.nb.hasShared() {
+				t.Fatal("unexpected initial updates")
+			}
+			store.shared[date] = "FIRST_APPEND"
+			before := len(store.loads)
+			app.Update(privacyKey("c"))
+			if !app.nb.sharedActive() || !strings.Contains(app.View(), "FIRST_APPEND") ||
+				strings.Contains(app.View(), "PRIVATE_NOTE") || len(store.loads) != before {
+				t.Fatal("explicit shared read missed first append or reached personal content")
+			}
+			app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+			app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+			app.Update(tea.KeyMsg{Type: tea.KeyRight})
+			if app.cal.HasData("2024-01-16") {
+				t.Fatal("inspection manufactured a saved date")
+			}
+			store.shared[date] = "SECOND_APPEND"
+			app.Update(tea.KeyMsg{Type: tea.KeyLeft})
+			if private {
+				assertPublicCaches(t, app)
+				if app.cal.contents[date] != "SECOND_APPEND" {
+					t.Fatal("calendar selection kept the stale shared preview")
+				}
+			} else if app.cal.contents[date] != "PRIVATE_NOTE" || app.nb.contents[date] != "PRIVATE_NOTE" {
+				t.Fatal("public refresh replaced a plaintext personal note")
+			}
+			store.shared[date] = "THIRD_APPEND"
+			app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+			if app.nb.sharedText(date) != "THIRD_APPEND" || !strings.Contains(app.View(), "Shared updates available") {
+				t.Fatal("selecting a notebook page kept a stale public projection")
+			}
+		})
+	}
+}
+
 func TestSharedBrowsingWithoutInspectorUsesOnlyPublicCaches(t *testing.T) {
 	app := newTestApp(ModeNotebook)
 	t.Cleanup(app.Close)

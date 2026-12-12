@@ -43,7 +43,9 @@ func (n *Notebook) hasShared() bool {
 }
 
 func (n *Notebook) openShared() {
-	if n.sharedActive() || !n.hasShared() {
+	// A cached absence may predate an external append. When an inspector
+	// is available App refreshes this date before showing the first frame.
+	if n.sharedActive() || n.GetCurrentPage() == "" || (n.inspectShared == nil && !n.hasShared()) {
 		return
 	}
 	n.captureReadingPosition()

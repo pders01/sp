@@ -197,6 +197,7 @@ func runApp(mgr *scratchpad.Manager, ed *editor.Editor, icons tui.IconSet, cfg *
 			personalPresence[d] = shared.HasPrivate
 		}
 		app.SetSharedContents(sharedContents)
+		app.SetSharedInspector(makeSharedInspector(mgr))
 		app.SetPersonalPresence(personalPresence)
 	}
 	app.SetTemplateResolver(func() error {

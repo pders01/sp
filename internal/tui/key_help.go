@@ -141,7 +141,7 @@ func (n *Notebook) keyBindings() []helpEntry {
 		{keys: "PgUp/b PgDn/f", label: "scroll a full page", visible: len(n.pages) > 0},
 		{keys: "Ctrl+U/D", label: "scroll half a page", visible: len(n.pages) > 0},
 		{keys: "g/G", label: "top/bottom of note", visible: len(n.pages) > 0},
-		{keys: "c", label: "open shared updates (read-only; not encrypted)", visible: n.hasShared()},
+		{keys: "c", label: "open shared updates (read-only; not encrypted)", visible: n.inspectShared != nil || n.hasShared()},
 		{keys: "Write", visible: true},
 		{keys: "Enter/e/i", label: n.editLabel() + " current page", visible: len(n.pages) > 0},
 		{keys: "Enter/e/i", label: "create today's note (" + n.today + ")", visible: len(n.pages) == 0},

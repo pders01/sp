@@ -243,8 +243,11 @@ operations and explicitly reviewed public text, not transcripts or private reads
   plain-text projection. Pathological entity-marker exhaustion displays literal
   Markdown rather than using an ambiguous or expanding placeholder.
 - The notebook date strip is ascending: Left/h selects an earlier saved date,
-  Right/l a later one. Today-first startup and session-only per-date reading
-  offsets remain intact. Other key, storage, save/recovery, and cryptographic
+  Right/l a later one. The current branch refreshes shared updates when a date
+  is selected and when `c` opens the notebook's shared reader. Use `c` even if
+  there was no shared-update hint when you opened the day. This checks only
+  public data. Today-first startup and session-only per-date reading offsets
+  remain intact. Other key, storage, save/recovery, and cryptographic
   contracts are unchanged by the redesign; chronology and `c` are the approved
   navigation changes.
 - Private previews are not automatically decrypted across the calendar/history.

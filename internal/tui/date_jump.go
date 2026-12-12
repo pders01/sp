@@ -144,6 +144,7 @@ func (a *App) updateDateJump(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if a.mode == ModeCalendar {
 		a.cal.SetCursor(date) // Explicit date selection resets preferred day.
+		a.refreshPublicPage(date)
 	} else {
 		a.nb.theme.SetStatus("Date selected. Enter/e: edit or create.", 0)
 		a.drillToNotebook(date) // Loads only this selected private page, if enabled.

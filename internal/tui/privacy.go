@@ -81,6 +81,7 @@ func (a *App) SetPrivacy(hooks PrivacyHooks) {
 		return
 	}
 	a.privacy = &privacyState{hooks: hooks}
+	a.SetSharedInspector(hooks.Inspect)
 	a.nb.sharedInspections = make(map[string]bool)
 	a.installPrivacyIndicators()
 	a.nb.privacyEnabled = true
@@ -101,22 +102,34 @@ func (a *App) SetPrivacy(hooks PrivacyHooks) {
 }
 
 func (a *App) refreshPublicPage(date string) {
-	if a.privacy.hooks.Inspect == nil {
+	if a.nb.inspectShared == nil || date == "" {
 		return
 	}
-	page, err := a.privacy.hooks.Inspect(date)
+	page, err := a.nb.inspectShared(date)
 	a.nb.sharedInspections[date] = err == nil
+	cache := a.nb.contents
+	if a.privacy == nil {
+		cache = a.nb.sharedContents
+	}
 	if err != nil {
 		a.cal.loadErrors[date] = err.Error()
-		delete(a.nb.contents, date)
-		a.nb.updateViewportContent()
-		return
+		delete(cache, date)
+	} else {
+		delete(a.cal.loadErrors, date)
+		cache[date] = page.Shared
+		if a.privacy != nil {
+			a.cal.privateDates[date] = page.HasPrivate
+		}
+		// Inspecting an unsaved day must not create a presence marker.
+		// Plaintext calendars prefer an existing personal preview.
+		if (a.cal.HasData(date) || page.HasPrivate || page.Shared != "") &&
+			(a.privacy != nil || a.nb.contents[date] == "") {
+			a.cal.MarkDate(date, page.Shared)
+		}
 	}
-	delete(a.cal.loadErrors, date)
-	a.cal.privateDates[date] = page.HasPrivate
-	a.cal.MarkDate(date, page.Shared)
-	a.nb.contents[date] = page.Shared
-	a.nb.updateViewportContent()
+	if date == a.nb.GetCurrentPage() {
+		a.nb.updateViewportContent()
+	}
 }
 
 func (a *App) privateLoadFailed(date string, err error) {

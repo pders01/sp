@@ -10,14 +10,18 @@ import (
 	"github.com/pders01/sp/internal/tui"
 )
 
-func makePrivacyHooks(mgr *scratchpad.Manager) tui.PrivacyHooks {
-	inspect := func(date string) (tui.PublicPage, error) {
+func makeSharedInspector(mgr *scratchpad.Manager) func(string) (tui.PublicPage, error) {
+	return func(date string) (tui.PublicPage, error) {
 		shared, err := mgr.ReadShared(date)
 		if err != nil {
 			return tui.PublicPage{}, err
 		}
 		return tui.PublicPage{Shared: shared.Content, HasPrivate: shared.HasPrivate || shared.Legacy}, nil
 	}
+}
+
+func makePrivacyHooks(mgr *scratchpad.Manager) tui.PrivacyHooks {
+	inspect := makeSharedInspector(mgr)
 	return tui.PrivacyHooks{
 		Inspect: inspect, IsUnlocked: mgr.IsUnlocked, Unlock: mgr.Unlock, Lock: mgr.Lock, AsyncUnlock: true,
 		Load: func(date string) (tui.PrivatePage, error) {
