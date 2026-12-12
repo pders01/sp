@@ -78,8 +78,8 @@ func newRecoverCommand(factory managerFactory) *cobra.Command {
 					return err
 				}
 				cfg, notices := loadUIConfiguration()
-				return runApp(mgr, ed, tui.NewIconSet(cfg.UI.Icons), cfg,
-					appStartup{recovery: &scratchpad.RecoveryReference{Date: plaintextDate, Path: path}, notices: notices})
+				return runApp(mgr, ed, cfg,
+					appStartup{mode: tui.ModeNotebook, recovery: &scratchpad.RecoveryReference{Date: plaintextDate, Path: path}, notices: notices})
 			}
 			_, promptErr := newTerminalPrompt(cmd.InOrStdin(), cmd.ErrOrStderr())
 			if promptErr != nil {

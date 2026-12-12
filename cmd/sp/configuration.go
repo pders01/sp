@@ -6,9 +6,11 @@ import (
 
 	"github.com/pders01/sp/internal/config"
 	"github.com/pders01/sp/internal/scratchpad"
+	"github.com/pders01/sp/internal/tui"
 )
 
 type appStartup struct {
+	mode     tui.AppMode
 	recovery *scratchpad.RecoveryReference
 	notices  []string
 }

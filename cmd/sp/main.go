@@ -30,10 +30,9 @@ func VersionInfo() string {
 	return fmt.Sprintf("sp %s (commit %s, built %s)", version, commit, date)
 }
 
-var (
-	calendarFlag bool
-	notebookFlag bool
-)
+type viewFlags struct {
+	calendar, notebook bool
+}
 
 func main() {
 	Execute()
@@ -42,6 +41,7 @@ func main() {
 var rootCmd = newRootCommand(scratchpad.NewManager)
 
 func newRootCommand(factory managerFactory) *cobra.Command {
+	var view viewFlags
 	cmd := &cobra.Command{
 		Use:           "sp",
 		SilenceErrors: true, // Execute owns the single diagnostic and exit code.
@@ -55,15 +55,15 @@ func newRootCommand(factory managerFactory) *cobra.Command {
 		PreRunE: func(*cobra.Command, []string) error {
 			// Check enabled values, not mere flag presence: explicit false
 			// values remain useful to callers assembling boolean options.
-			if calendarFlag && notebookFlag {
+			if view.calendar && view.notebook {
 				return errors.New("--calendar and --notebook cannot be enabled together; choose one view")
 			}
 			return nil
 		},
-		RunE: runScratchpad,
+		RunE: func(*cobra.Command, []string) error { return runScratchpad(factory, view) },
 	}
-	cmd.Flags().BoolVarP(&calendarFlag, "calendar", "c", false, "Browse dates")
-	cmd.Flags().BoolVarP(&notebookFlag, "notebook", "n", false, "Browse notes")
+	cmd.Flags().BoolVarP(&view.calendar, "calendar", "c", false, "Browse dates")
+	cmd.Flags().BoolVarP(&view.notebook, "notebook", "n", false, "Browse notes")
 	cmd.AddGroup(
 		&cobra.Group{ID: "shared", Title: "Shared notes:"},
 		&cobra.Group{ID: "privacy", Title: "Privacy:"},
@@ -86,8 +86,8 @@ func Execute() {
 	}
 }
 
-func runScratchpad(_ *cobra.Command, _ []string) error {
-	mgr, err := scratchpad.NewManager()
+func runScratchpad(factory managerFactory, view viewFlags) error {
+	mgr, err := factory()
 	if err != nil {
 		return fmt.Errorf("failed to initialize scratchpad manager: %w", err)
 	}
@@ -97,9 +97,9 @@ func runScratchpad(_ *cobra.Command, _ []string) error {
 		return fmt.Errorf("failed to inspect privacy settings: %w", err)
 	}
 	if private {
-		status, err := mgr.PrivacyStatus()
-		if err != nil {
-			return fmt.Errorf("failed to inspect privacy status: %w", err)
+		status, statusErr := mgr.PrivacyStatus()
+		if statusErr != nil {
+			return fmt.Errorf("failed to inspect privacy status: %w", statusErr)
 		}
 		if len(status.PlaintextDates) > 0 {
 			fmt.Fprintln(os.Stderr, "sp: WARNING: plaintext pages remain; stop old sp instances and run sp privacy enable to finish migration. See sp privacy status.")
@@ -107,53 +107,39 @@ func runScratchpad(_ *cobra.Command, _ []string) error {
 	}
 
 	cfg, notices := loadUIConfiguration()
-	icons := tui.NewIconSet(cfg.UI.Icons)
-
-	// Encrypted pages must never pass through an external editor or its
-	// plaintext temporary files, including during editor resolution.
-	if private {
-		if !calendarFlag && !notebookFlag {
-			printConfigurationNotices(os.Stderr, notices)
-			if cfg.Editor.Private == "vim" {
-				return editPrivateVim(mgr, "")
-			}
-			return editPrivateAndSave(mgr, "", cfg.UI.Theme)
+	if view.calendar || view.notebook {
+		mode := tui.ModeCalendar
+		if view.notebook {
+			mode = tui.ModeNotebook
 		}
-		return runApp(mgr, nil, icons, cfg, appStartup{notices: notices})
-	}
-	if calendarFlag || notebookFlag {
-		return runApp(mgr, nil, icons, cfg, appStartup{notices: notices})
+		return runApp(mgr, nil, cfg, appStartup{mode: mode, notices: notices})
 	}
 	printConfigurationNotices(os.Stderr, notices)
-	ed, eerr := editor.NewEditor()
-	if eerr != nil {
-		return fmt.Errorf("failed to initialize editor: %w", eerr)
+	// Never resolve an external editor for an encrypted store.
+	if private {
+		if cfg.Editor.Private == "vim" {
+			return editPrivateVim(mgr, "")
+		}
+		return editPrivateAndSave(mgr, "", cfg.UI.Theme)
 	}
-
-	if !calendarFlag && !notebookFlag {
-		return editAndSave(mgr, ed, "")
+	ed, err := editor.NewEditor()
+	if err != nil {
+		return fmt.Errorf("failed to initialize editor: %w", err)
 	}
-	return runApp(mgr, ed, icons, cfg)
+	return editAndSave(mgr, ed, "")
 }
 
-func runApp(mgr *scratchpad.Manager, ed *editor.Editor, icons tui.IconSet, cfg *config.Config, startup ...appStartup) error {
+func runApp(mgr *scratchpad.Manager, ed *editor.Editor, cfg *config.Config, options appStartup) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return errors.New("notebook and calendar require interactive terminal input and output")
-	}
-	var options appStartup
-	if len(startup) > 0 {
-		options = startup[0]
 	}
 	days, applied, err := loadAll(mgr)
 	if err != nil {
 		return err
 	}
 	private := days.Protected()
-	mode := tui.ModeCalendar
-	if notebookFlag && !calendarFlag || options.recovery != nil {
-		mode = tui.ModeNotebook
-	}
-	app := tui.NewApp(days, mode)
+	app := tui.NewApp(days, options.mode)
+	icons := tui.NewIconSet(cfg.UI.Icons)
 	cal, nb := app.Views()
 	cal.SetIcons(icons)
 	nb.SetIcons(icons)

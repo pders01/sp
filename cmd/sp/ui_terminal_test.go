@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pders01/sp/internal/tui"
 	"golang.org/x/term"
 )
 
@@ -14,7 +13,7 @@ func TestInteractiveViewsRejectRedirectedDescriptorsBeforeStorage(t *testing.T) 
 		t.Skip("test process owns interactive descriptors")
 	}
 	// Nil dependencies prove rejection precedes store/config/editor access.
-	err := runApp(nil, nil, tui.IconSet{}, nil)
+	err := runApp(nil, nil, nil, appStartup{})
 	if err == nil || !strings.Contains(err.Error(), "interactive terminal input and output") {
 		t.Fatalf("redirected UI was not rejected: %v", err)
 	}
