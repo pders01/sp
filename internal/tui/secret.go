@@ -56,6 +56,8 @@ func newSecretScreen(options SecretOptions) *secretScreen {
 	}
 }
 
+func (s *secretScreen) TerminalDone() bool { return s.done }
+
 func (s *secretScreen) Init() tea.Cmd { return textinput.Blink }
 
 func (s *secretScreen) clear() {

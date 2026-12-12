@@ -50,6 +50,15 @@ func newUnlockScreen(options UnlockOptions) *unlockScreen {
 	return screen
 }
 
+func (s *unlockScreen) TerminalDone() bool { return s.done }
+
+func (s *unlockScreen) TerminalSignal(msg tea.Msg) tea.Msg {
+	if _, quit := msg.(tea.QuitMsg); quit && !s.done {
+		return unlockInterruptedMsg{}
+	}
+	return msg
+}
+
 func (s *unlockScreen) Init() tea.Cmd {
 	cmd := s.app.startUnlock()
 	if s.app.privacy.prompt == nil {

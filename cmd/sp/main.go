@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/pders01/sp/internal/config"
 	"github.com/pders01/sp/internal/editor"
 	"github.com/pders01/sp/internal/scratchpad"
@@ -198,7 +197,7 @@ func runApp(mgr *scratchpad.Manager, ed *editor.Editor, icons tui.IconSet, cfg *
 		}
 	}
 
-	if _, rerr := tui.RunTerminalProgram(app, os.Stdin, tea.WithAltScreen()); rerr != nil {
+	if rerr := app.Run(os.Stdin); rerr != nil {
 		if recoveryErr := app.RecoverPrivateEdit(); recoveryErr != nil {
 			return fmt.Errorf("failed to run TUI: %w; %v", rerr, recoveryErr)
 		}

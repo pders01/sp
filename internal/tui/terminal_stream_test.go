@@ -197,6 +197,23 @@ func TestTerminalStreamEscapeThenPhysicalControlIsOrdered(t *testing.T) {
 	}
 }
 
+type escapeExit struct{ terminalStreamModel }
+
+func (m *escapeExit) TerminalDone() bool { return len(m.msgs) != 0 }
+func (m *escapeExit) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m.msgs = append(m.msgs, msg)
+	return m, tea.Quit
+}
+
+func TestTerminalEscapeStopsBeforeFollowingControlOnExit(t *testing.T) {
+	m := &escapeExit{}
+	wrapped := &terminalModel{model: m}
+	_, cmd := wrapped.Update(terminalEscapeControlMsg{key: tea.KeyMsg{Type: tea.KeyCtrlS}})
+	if cmd == nil || len(m.msgs) != 1 || m.msgs[0].(tea.KeyMsg).Type != tea.KeyEsc {
+		t.Fatal("terminal delivered control input after the owner exited")
+	}
+}
+
 func TestTerminalStreamEscapeClosesHelpBeforeImmediateRelock(t *testing.T) {
 	const date = "2026-01-01"
 	a := testViewer([]string{date}, ModeNotebook)

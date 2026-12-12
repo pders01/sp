@@ -6,10 +6,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"os/signal"
 	"runtime"
 	"sync"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -75,10 +73,12 @@ func terminalUnderlying(model tea.Model) tea.Model {
 }
 
 func (r *terminalInput) filter(model tea.Model, msg tea.Msg) tea.Msg {
-	model = terminalUnderlying(model)
-	if _, quit := msg.(tea.QuitMsg); quit {
-		if screen, ok := model.(*unlockScreen); ok && !screen.done {
-			return unlockInterruptedMsg{}
+	// Give the current owner a chance to defer graceful shutdown before
+	// Tea consumes the signal. Never pass arbitrary input through this hook.
+	switch msg.(type) {
+	case tea.QuitMsg, tea.InterruptMsg:
+		if owner, ok := terminalUnderlying(model).(interface{ TerminalSignal(tea.Msg) tea.Msg }); ok {
+			return owner.TerminalSignal(msg)
 		}
 	}
 	if k, ok := msg.(tea.KeyMsg); ok && k.Type == tea.KeyCtrlAt && !k.Alt {
@@ -96,9 +96,7 @@ func (r *terminalInput) filter(model tea.Model, msg tea.Msg) tea.Msg {
 			notify()
 		}
 	}
-	// Compose R1's recovery/cancellation filter using the actual editor, not
-	// the transport wrapper. Callers need not (and must not) replace this filter.
-	return privateEditorSignalFilter(model, msg)
+	return msg
 }
 
 // terminalModel owns only transport events; application Update receives the
@@ -117,16 +115,7 @@ func (m *terminalModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// physical keys in order, even when they arrive before Escape's timer.
 		next, first := m.model.Update(tea.KeyMsg{Type: tea.KeyEsc})
 		m.model = next
-		finished := false
-		switch current := next.(type) {
-		case *privateEditor:
-			finished = current.done
-		case *unlockScreen:
-			finished = current.done
-		case *App:
-			finished = current.IsQuitting()
-		}
-		if finished {
+		if owner, ok := next.(interface{ TerminalDone() bool }); ok && owner.TerminalDone() {
 			return m, first
 		}
 		next, second := m.model.Update(event.key)
@@ -393,7 +382,7 @@ func terminalInputSupported() error {
 	}
 }
 
-// RunTerminalProgram installs the shared byte owner, the R1 editor signal
+// RunTerminalProgram installs the shared byte owner, the model's signal
 // filter, and Tea's bracketed-paste lifecycle. Options must not set a filter or
 // replace its input. It never opens a
 // fallback tty. Tea owns raw-mode restoration and cancelreader handles, also
@@ -411,30 +400,6 @@ func RunTerminalProgram(model tea.Model, input *os.File, options ...tea.ProgramO
 	}
 	defer r.clear()
 	options = append(options, tea.WithInput(&terminalFileInput{terminalInput: r, file: input}), tea.WithFilter(r.filter))
-	if app, ok := model.(*App); ok && app.privacy != nil {
-		// Tea's own handler stops on the first signal. A failed draft
-		// recovery keeps this viewer alive and must allow another attempt.
-		signals := make(chan os.Signal, 2)
-		done := make(chan struct{})
-		signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-		defer func() {
-			signal.Stop(signals)
-			close(done)
-			app.waitSignal = nil
-		}()
-		app.waitSignal = func() tea.Msg {
-			select {
-			case sig := <-signals:
-				if sig == os.Interrupt {
-					return tea.InterruptMsg{}
-				}
-				return tea.QuitMsg{}
-			case <-done:
-				return nil
-			}
-		}
-		options = append(options, tea.WithoutSignalHandler())
-	}
 	wrapped := &terminalModel{model: model, input: r}
 	result, err := tea.NewProgram(wrapped, options...).Run()
 	return terminalUnderlying(result), err

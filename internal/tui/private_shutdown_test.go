@@ -41,7 +41,7 @@ func TestPrivateEditorSignalQuitRecoversBeforeExit(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			p := tea.NewProgram(e, tea.WithContext(ctx), tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithoutSignalHandler(), tea.WithFilter(privateEditorSignalFilter))
+			p := tea.NewProgram(e, tea.WithContext(ctx), tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithoutSignalHandler(), tea.WithFilter(newTerminalInput(nil).filter))
 			go p.Send(tea.QuitMsg{}) // Exactly the graceful SIGINT/SIGTERM message.
 			_, err := p.Run()
 			if err != nil {
@@ -254,7 +254,7 @@ func TestPrivateEditorCompletedSaveDoesNotRecoverAgain(t *testing.T) {
 	if cmd == nil || !e.done || e.finishRun(nil) != nil || calls != 0 {
 		t.Fatal("normal save became an interruption/recovery")
 	}
-	if _, ok := privateEditorSignalFilter(e, tea.QuitMsg{}).(tea.QuitMsg); !ok {
+	if _, ok := e.TerminalSignal(tea.QuitMsg{}).(tea.QuitMsg); !ok {
 		t.Fatal("completed editor exit was intercepted")
 	}
 }

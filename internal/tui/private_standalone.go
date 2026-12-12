@@ -45,16 +45,11 @@ var ErrPrivateEditorInterrupted = errors.New("private editor interrupted before 
 
 type privateEditorInterruptedMsg struct{}
 
-func privateEditorSignalFilter(model tea.Model, msg tea.Msg) tea.Msg {
-	switch msg.(type) {
-	case tea.QuitMsg, tea.InterruptMsg:
-		editor, _ := model.(*privateEditor)
-		if app, ok := model.(*App); ok && app.privacy != nil {
-			editor = app.privacy.editor
-		}
-		if editor != nil && !editor.done {
-			return privateEditorInterruptedMsg{}
-		}
+func (e *privateEditor) TerminalDone() bool { return e.done }
+
+func (e *privateEditor) TerminalSignal(msg tea.Msg) tea.Msg {
+	if !e.done {
+		return privateEditorInterruptedMsg{}
 	}
 	return msg
 }
