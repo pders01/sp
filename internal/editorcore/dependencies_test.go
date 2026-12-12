@@ -5,13 +5,28 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-func TestSharedProductionLayersDoNotImportEditorVariants(t *testing.T) {
-	for _, dir := range []string{".", "../editorsandbox", "../privateedit", "../editorterminal"} {
+// Check direct first-party imports in every production file, including files
+// for other platforms. Only the CLI and integration tests wire concrete editors.
+func TestEditorPackageBoundaries(t *testing.T) {
+	const module = "github.com/pders01/sp/"
+	allowed := map[string][]string{
+		"editorcore":    nil,
+		"editorsandbox": nil,
+		"embeddedvim":   {"internal/editorcore"},
+		"privateedit":   {"internal/editorcore", "internal/editorsandbox", "internal/scratchpad"},
+		"editorterminal": {
+			"internal/editorcore", "internal/editorsandbox", "internal/privateedit",
+			"internal/scratchpad", "internal/tui", // Shared terminal transport.
+		},
+	}
+	for pkg, imports := range allowed {
+		dir := filepath.Join("..", pkg)
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			t.Fatal(err)
@@ -30,8 +45,8 @@ func TestSharedProductionLayersDoNotImportEditorVariants(t *testing.T) {
 				if unquoteErr != nil {
 					t.Fatal(unquoteErr)
 				}
-				if strings.Contains(path, "/internal/nvim") {
-					t.Fatalf("shared production layer %s imports variant %s", filepath.Join(dir, name), path)
+				if dep, local := strings.CutPrefix(path, module); local && !slices.Contains(imports, dep) {
+					t.Errorf("unexpected production dependency in %s: %s", filepath.Join(dir, name), dep)
 				}
 			}
 		}
