@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strings"
@@ -195,16 +196,21 @@ func TestPrivateEditorCancelUsesEncryptedRecovery(t *testing.T) {
 func TestPrivacyTemplateDoesNotPopulateSharedCaches(t *testing.T) {
 	app := newTestApp(ModeNotebook)
 	defer app.Close()
+	page := PrivatePage{HasPrivate: true, Shared: "shared"}
 	app.SetPrivacy(PrivacyHooks{
-		Load: func(string) (PrivatePage, error) {
-			return PrivatePage{Private: "PRIVATE TEMPLATE", Shared: "shared"}, nil
-		},
+		IsUnlocked: func() bool { return true },
+		Load:       func(string) (PrivatePage, error) { return page, nil },
 	})
-	app.appliedTemplates = make(map[string]map[string]bool)
-	app.finishTemplateApply(templateAppliedMsg{
-		date:   app.nb.GetCurrentPage(),
-		result: TemplateApplyResult{Content: "PRIVATE TEMPLATE", Applied: []string{"test"}},
+	app.SetTemplates([]DayTemplate{{ID: "test", Name: "Test"}}, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
+		page.Private, page.Applied = "PRIVATE TEMPLATE", []string{"test"}
+		return TemplateApplyResult{Content: page.Private, Applied: page.Applied}, nil
 	})
+	app.Update(privacyKey("a"))
+	app.Update(privacyKey(" "))
+	app.Update(templateWorkflowStart(t, app)())
+	if !app.templateApplied(app.nb.GetCurrentPage(), "test") {
+		t.Fatal("private template completion was not accepted")
+	}
 	if strings.Contains(app.nb.days.Plaintext(app.nb.GetCurrentPage()), "PRIVATE TEMPLATE") {
 		t.Fatal("private template copied to shared notebook cache")
 	}

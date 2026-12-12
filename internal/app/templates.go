@@ -25,7 +25,7 @@ func configureTemplates(view *tui.App, mgr *scratchpad.Manager, cfg *config.Conf
 		for _, definition := range definitions {
 			options = append(options, tui.DayTemplate{ID: definition.ID, Name: definition.Name})
 		}
-		view.SetTemplates(options, nil, TemplateApplier(mgr, definitions, private))
+		view.SetTemplates(options, TemplateApplier(mgr, definitions, private))
 		return nil
 	})
 }

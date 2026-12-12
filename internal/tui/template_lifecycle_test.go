@@ -11,7 +11,7 @@ import (
 
 func TestTemplateWorkflowLiteralKeyNamesCannotPublish(t *testing.T) {
 	app := workflowApp(t, ModeCalendar, map[string]string{"2026-01-01": "saved"})
-	app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, nil, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
+	app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
 		t.Fatal("literal key-name text started work")
 		return TemplateApplyResult{}, nil
 	})
@@ -28,7 +28,7 @@ func TestTemplateWorkflowLiteralKeyNamesCannotPublish(t *testing.T) {
 func TestTemplateWorkflowCloseOwnsUnstartedCompletionAndReportsPublication(t *testing.T) {
 	app := workflowApp(t, ModeCalendar, map[string]string{"2026-01-01": "saved"})
 	entered := make(chan struct{})
-	app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, nil, func(ctx context.Context, _ string, _ []TemplateSelection) (TemplateApplyResult, error) {
+	app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, func(ctx context.Context, _ string, _ []TemplateSelection) (TemplateApplyResult, error) {
 		close(entered)
 		<-ctx.Done()
 		return TemplateApplyResult{Content: "PRIVATE_CANARY", Published: true}, ctx.Err()

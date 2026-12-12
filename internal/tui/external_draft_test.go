@@ -29,7 +29,7 @@ func TestRetainedExternalDraftFollowsDateAcrossViewsAndIsNotOverwritten(t *testi
 	current := "concurrent saved"
 	load := func(string) (string, error) { return current, nil }
 	save := func(string, string, string) error { return scratchpad.ErrConflict }
-	app.SetTemplates([]DayTemplate{{ID: "test", Name: "Test"}}, nil, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
+	app.SetTemplates([]DayTemplate{{ID: "test", Name: "Test"}}, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
 		t.Fatal("comparison launched a template action")
 		return TemplateApplyResult{}, nil
 	})

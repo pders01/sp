@@ -175,7 +175,7 @@ func TestUnlockResumesOnlyTheRequestedActionAndDate(t *testing.T) {
 		t.Run(shortcut, func(t *testing.T) {
 			f := newPrivacySessionFixture(t)
 			a := f.app
-			a.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, nil, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
+			a.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
 				t.Fatal("resuming a chooser applied a template")
 				return TemplateApplyResult{}, nil
 			})
@@ -208,7 +208,7 @@ func TestPrivacySessionTemplateIntentResumesAndCancels(t *testing.T) {
 	for _, cancel := range []bool{false, true} {
 		t.Run(map[bool]string{false: "resume", true: "cancel"}[cancel], func(t *testing.T) {
 			f := newPrivacySessionFixture(t)
-			f.app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, nil, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
+			f.app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
 				return TemplateApplyResult{}, nil
 			})
 			date := f.app.selectedDate()

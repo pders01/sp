@@ -189,7 +189,7 @@ func TestTerminalReaderViewerContextsOwnPaste(t *testing.T) {
 			defer a.Close()
 			switch which {
 			case "template":
-				a.SetTemplates([]DayTemplate{{ID: "synthetic", Name: "Synthetic"}}, nil, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
+				a.SetTemplates([]DayTemplate{{ID: "synthetic", Name: "Synthetic"}}, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
 					t.Error("paste invoked template")
 					return TemplateApplyResult{}, nil
 				})

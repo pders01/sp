@@ -316,7 +316,7 @@ func TestSaveWorkflowTemplatesCreateSelectablePagesWithoutMovingFocus(t *testing
 				app.SetPrivacy(store.hooks())
 			}
 			app.cal.SetCursor(newDate)
-			app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, nil,
+			app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}},
 				func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
 					content := "template note"
 					if private {
@@ -389,14 +389,18 @@ func TestSaveWorkflowTemplateDurabilityOutcomePreservesPublishedState(t *testing
 				store := &workflowPrivateStore{private: map[string]string{date: content}, shared: map[string]string{}}
 				app.SetPrivacy(store.hooks())
 			}
-			_, cmd := app.Update(templateAppliedMsg{
-				date: date, err: fmt.Errorf("sync: %w", scratchpad.ErrDurabilityUnconfirmed),
-				result: TemplateApplyResult{Content: content, Applied: []string{"one"}, Published: true},
+			app.cal.SetCursor(date)
+			app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
+				return TemplateApplyResult{Content: content, Applied: []string{"one"}, Published: true},
+					fmt.Errorf("sync: %w", scratchpad.ErrDurabilityUnconfirmed)
 			})
+			app.Update(privacyKey("a"))
+			app.Update(privacyKey(" "))
+			_, cmd := app.Update(templateWorkflowStart(t, app)())
 			if !app.cal.HasData(date) || len(app.nb.pages) != 1 || !app.templateApplied(date, "one") {
 				t.Fatal("published template was treated as an unpublished failure")
 			}
-			if cmd != nil || app.templateChooser != nil || (app.privacy != nil && app.privacy.editor != nil) {
+			if cmd != nil || app.templateChooser == nil || (app.privacy != nil && app.privacy.editor != nil) {
 				t.Fatal("durability warning was hidden by expiration or reopening an editor")
 			}
 			if !strings.Contains(app.cal.theme.StatusText(), "Templates saved, but durability is unconfirmed") {

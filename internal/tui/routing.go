@@ -81,7 +81,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	if applied, ok := msg.(templateAppliedMsg); ok {
-		if focus.owner == templatesOwner || focus.owner == baseOwner {
+		if focus.owner == templatesOwner {
 			return a.finishTemplateApply(applied)
 		}
 		return a, nil

@@ -71,7 +71,7 @@ func TestTemplateWorkflowInheritedPipesCancelAndShutdown(t *testing.T) {
 				}
 			})
 			app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-			app.SetTemplates([]DayTemplate{{ID: "one", Name: "Synthetic"}}, nil, func(ctx context.Context, date string, _ []TemplateSelection) (TemplateApplyResult, error) {
+			app.SetTemplates([]DayTemplate{{ID: "one", Name: "Synthetic"}}, func(ctx context.Context, date string, _ []TemplateSelection) (TemplateApplyResult, error) {
 				_, err := templates.RenderContext(ctx, def, date)
 				// No store or publication is involved in this synthetic applier.
 				return TemplateApplyResult{}, err

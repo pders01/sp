@@ -325,7 +325,7 @@ func TestPrivacyValidationTemplateFailureAndLateResultIsolation(t *testing.T) {
 			return PrivatePage{Private: "private baseline", Shared: "shared"}, nil
 		},
 	})
-	app.SetTemplates([]DayTemplate{{ID: "synthetic", Name: "Synthetic"}}, nil,
+	app.SetTemplates([]DayTemplate{{ID: "synthetic", Name: "Synthetic"}},
 		func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
 			return TemplateApplyResult{Content: "private failed template", Applied: []string{"synthetic"}}, errors.New("synthetic failure")
 		})

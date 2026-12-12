@@ -182,7 +182,7 @@ func TestResponsiveUnlockMasksAndPreservesSecret(t *testing.T) {
 func TestResponsiveTemplateChooserPreservesSelection(t *testing.T) {
 	app := newTestApp(ModeCalendar)
 	defer app.Close()
-	app.SetTemplates([]DayTemplate{{ID: "one", Name: strings.Repeat("笔记🙂", 50) + "\nline"}}, nil,
+	app.SetTemplates([]DayTemplate{{ID: "one", Name: strings.Repeat("笔记🙂", 50) + "\nline"}},
 		func(_ context.Context, _ string, _ []TemplateSelection) (TemplateApplyResult, error) {
 			t.Fatal("layout must not apply templates")
 			return TemplateApplyResult{}, nil

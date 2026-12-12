@@ -200,7 +200,6 @@ func TestAppTemplateChooserAppliesSelectedSections(t *testing.T) {
 	date := app.cal.CursorDate()
 	app.SetTemplates(
 		[]DayTemplate{{ID: "timebox", Name: "Workday timebox"}},
-		nil,
 		func(_ context.Context, gotDate string, selections []TemplateSelection) (TemplateApplyResult, error) {
 			if gotDate != date || len(selections) != 1 || selections[0].ID != "timebox" || selections[0].Force {
 				t.Fatalf("apply(%q, %v)", gotDate, selections)
@@ -236,7 +235,6 @@ func TestAppTemplateChooserQQuitsAndEscCancels(t *testing.T) {
 		app := newTestApp(ModeCalendar)
 		app.SetTemplates(
 			[]DayTemplate{{ID: "timebox", Name: "Workday timebox"}},
-			nil,
 			func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
 				return TemplateApplyResult{}, nil
 			},
@@ -266,7 +264,6 @@ func TestAppTemplateChooserCancelsApplyOnQuit(t *testing.T) {
 	canceled := make(chan struct{})
 	app.SetTemplates(
 		[]DayTemplate{{ID: "slow", Name: "Slow"}},
-		nil,
 		func(ctx context.Context, _ string, _ []TemplateSelection) (TemplateApplyResult, error) {
 			<-ctx.Done()
 			close(canceled)
@@ -303,7 +300,7 @@ func TestAppTemplateChooserScrollsLongLists(t *testing.T) {
 	for i := range options {
 		options[i] = DayTemplate{ID: fmt.Sprintf("template-%d", i), Name: fmt.Sprintf("Template %d", i)}
 	}
-	app.SetTemplates(options, nil, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
+	app.SetTemplates(options, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
 		return TemplateApplyResult{}, nil
 	})
 	app.Update(tea.WindowSizeMsg{Width: 80, Height: 10})
@@ -321,9 +318,9 @@ func TestAppTemplateChooserCanForceReapply(t *testing.T) {
 	app := newTestApp(ModeCalendar)
 	defer app.Close()
 	date := app.cal.CursorDate()
+	app.SetTemplateHistory(map[string][]string{date: {"timebox"}})
 	app.SetTemplates(
 		[]DayTemplate{{ID: "timebox", Name: "Workday timebox"}},
-		map[string][]string{date: {"timebox"}},
 		func(_ context.Context, _ string, selections []TemplateSelection) (TemplateApplyResult, error) {
 			if len(selections) != 1 || !selections[0].Force {
 				t.Fatalf("selections = %+v, want forced reapply", selections)

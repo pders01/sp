@@ -425,7 +425,7 @@ func designCaptureApp(t *testing.T, scene designCaptureScene, theme string, size
 			{ID: "daily", Name: "Daily reflection"},
 			{ID: "work", Name: "Work log"},
 			{ID: "review", Name: "Weekly review"},
-		}, nil, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
+		}, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
 			t.Error("capture must not launch template work")
 			return TemplateApplyResult{}, errors.New("unexpected synthetic application")
 		})

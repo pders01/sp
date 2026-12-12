@@ -92,14 +92,11 @@ func (a *App) SetTemplateHistory(applied map[string][]string) {
 	}
 }
 
-// SetTemplates keeps loaded history unless a replacement is supplied.
-func (a *App) SetTemplates(options []DayTemplate, applied map[string][]string, apply TemplateApplier) {
+// SetTemplates resolves definitions without replacing saved-day history.
+func (a *App) SetTemplates(options []DayTemplate, apply TemplateApplier) {
 	a.templates = append([]DayTemplate(nil), options...)
 	a.cal.templatesAvailable = len(options) > 0 && apply != nil
 	a.nb.templatesAvailable = len(options) > 0 && apply != nil
-	if applied != nil {
-		a.SetTemplateHistory(applied)
-	}
 	a.applyTemplates = apply
 }
 
@@ -217,24 +214,16 @@ func (a *App) finishTemplateApply(msg templateAppliedMsg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	chooser := a.templateChooser
-	if msg.attempt != nil {
-		if chooser == nil || !chooser.applying || chooser.attempt != msg.attempt || chooser.date != msg.date {
-			return a, nil // A late/duplicate result cannot mutate a newer workflow.
-		}
-	} else if chooser != nil {
-		// Legacy callers may inject an untagged result without a chooser. Never
-		// let an unidentifiable result interfere with an interactive workflow.
-		return a, nil
+	if chooser == nil || !chooser.applying || msg.attempt == nil || chooser.attempt != msg.attempt || chooser.date != msg.date {
+		return a, nil // Only an accepted action may update the index or start editing.
 	}
-	cancelRequested := chooser != nil && chooser.cancelRequested
-	if chooser != nil {
-		if chooser.cancel != nil {
-			chooser.cancel()
-		}
-		chooser.cancel = nil
-		chooser.applying = false
-		chooser.attempt = nil
+	cancelRequested := chooser.cancelRequested
+	if chooser.cancel != nil {
+		chooser.cancel()
 	}
+	chooser.cancel = nil
+	chooser.applying = false
+	chooser.attempt = nil
 
 	published := msg.err == nil || msg.result.Published
 	if published {
@@ -275,11 +264,9 @@ func (a *App) finishTemplateApply(msg templateAppliedMsg) (tea.Model, tea.Cmd) {
 			text = "Cancellation after commit: insertion was not undone. Editor not opened. " + text
 			outcome = "Cancellation after commit: insertion not undone; editor not opened. " + outcome
 		}
-		if chooser != nil {
-			chooser.feedback = text
-			chooser.outcome = outcome
-			chooser.keyHelp = nil // The outcome must not remain hidden behind help.
-		}
+		chooser.feedback = text
+		chooser.outcome = outcome
+		chooser.keyHelp = nil // The outcome must not remain hidden behind help.
 		a.setTemplatePersistentStatus(text)
 		return a, nil
 	}

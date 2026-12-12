@@ -89,7 +89,7 @@ func TestViewerTemplateResolutionAndHistoryAreActionScoped(t *testing.T) {
 	app.SetPlaintextSource(func(string) (PublicPage, error) { return PublicPage{}, nil }, nil)
 	app.refreshPublicPage("2026-01-02")
 	app.SetTemplateResolver(func() error {
-		app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, nil, func(_ context.Context, _ string, _ []TemplateSelection) (TemplateApplyResult, error) {
+		app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, func(_ context.Context, _ string, _ []TemplateSelection) (TemplateApplyResult, error) {
 			return TemplateApplyResult{}, nil
 		})
 		return nil

@@ -115,7 +115,7 @@ func TestDateJumpOnlyLoadsSelectedPrivatePageAndDoesNotMaskLoadError(t *testing.
 
 func TestDatePromptOwnsActionsAndRequiresPhysicalConfirmation(t *testing.T) {
 	app := workflowApp(t, ModeNotebook, map[string]string{"2026-01-01": "saved"})
-	app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, nil, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
+	app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
 		t.Fatal("date prompt applied a template")
 		return TemplateApplyResult{}, nil
 	})
@@ -200,7 +200,7 @@ func TestDateShortcutIsLiteralInPrivateInputAndOwnedByOtherModals(t *testing.T) 
 
 func TestDateJumpDoesNotStealTemplateOrRecoveryReviewKeys(t *testing.T) {
 	app := workflowApp(t, ModeNotebook, map[string]string{"2026-01-01": "saved"})
-	app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, nil, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
+	app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
 		return TemplateApplyResult{}, nil
 	})
 	app.Update(privacyKey("a"))

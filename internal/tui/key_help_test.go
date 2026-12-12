@@ -17,7 +17,7 @@ func TestViewerHelpOwnsKeysBeforePrivacyAndTemplateShortcuts(t *testing.T) {
 			Load:   func(string) (PrivatePage, error) { loads++; return PrivatePage{Locked: true, HasPrivate: true}, nil },
 			Unlock: func([]byte) error { unlocks++; return nil },
 		})
-		app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, nil,
+		app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}},
 			func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
 				applies++
 				return TemplateApplyResult{}, nil
@@ -161,7 +161,7 @@ func TestUnlockHelpNeverEchoesOrSubmitsSecret(t *testing.T) {
 
 func TestTemplateHelpPreservesSelectionsAndDescribesPendingActions(t *testing.T) {
 	app := workflowApp(t, ModeCalendar, map[string]string{"2026-01-01": ""})
-	app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, nil,
+	app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}},
 		func(ctx context.Context, _ string, _ []TemplateSelection) (TemplateApplyResult, error) {
 			<-ctx.Done()
 			return TemplateApplyResult{}, ctx.Err()

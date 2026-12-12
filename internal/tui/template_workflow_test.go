@@ -20,7 +20,7 @@ func templateWorkflowApp(t *testing.T, mode AppMode, apply TemplateApplier) *App
 	app := newTestApp(mode)
 	t.Cleanup(app.Close)
 	app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-	app.SetTemplates([]DayTemplate{{ID: "one", Name: "Section one"}, {ID: "two", Name: "Section two"}}, nil, apply)
+	app.SetTemplates([]DayTemplate{{ID: "one", Name: "Section one"}, {ID: "two", Name: "Section two"}}, apply)
 	app.Update(privacyKey("a"))
 	if app.templateChooser == nil {
 		t.Fatal("chooser did not open")
@@ -317,7 +317,7 @@ func TestTemplateWorkflowStaleResultsCannotMutateNewChooserOrRetry(t *testing.T)
 			old.err = nil
 			old.result = TemplateApplyResult{Content: "STALE", Applied: []string{"two"}, Published: true}
 			app.Update(old)
-			app.Update(templateAppliedMsg{date: chooser.date, result: old.result}) // Legacy, unidentifiable result.
+			app.Update(templateAppliedMsg{date: chooser.date, result: old.result}) // No attempt identity.
 			if app.templateChooser != chooser || !chooser.applying || chooser.attempt != attempt || app.templateApplied(chooser.date, "two") || app.cal.days.Preview(chooser.date) == "STALE" {
 				t.Fatal("stale completion mutated a newer chooser or its saved state")
 			}
@@ -421,13 +421,19 @@ func TestTemplateWorkflowCancelledAttemptCanRetryAndEdit(t *testing.T) {
 	}
 }
 
-func TestTemplateWorkflowLegacyStandaloneResultRemainsSupported(t *testing.T) {
-	app := newTestApp(ModeCalendar)
-	t.Cleanup(app.Close)
+func TestTemplateWorkflowRejectsUnownedResults(t *testing.T) {
+	app := workflowApp(t, ModeCalendar, nil)
 	date := app.cal.CursorDate()
-	app.finishTemplateApply(templateAppliedMsg{date: date, result: TemplateApplyResult{Content: "legacy", Applied: []string{"one"}}})
-	if app.cal.days.Preview(date) != "legacy" || app.nb.days.Plaintext(date) != "legacy" || !app.templateApplied(date, "one") {
-		t.Fatal("untagged standalone result lost backwards compatibility")
+	got := recordEditDate(app.external)
+	for _, attempt := range []*templateApplyAttempt{nil, {}} {
+		msg := templateAppliedMsg{date: date, attempt: attempt, result: TemplateApplyResult{
+			Content: "unowned", Applied: []string{"one"}, Published: true,
+		}}
+		app.Update(msg)
+		app.finishTemplateApply(msg)
+		if app.cal.HasData(date) || app.templateApplied(date, "one") || *got != "" {
+			t.Fatal("an unowned result updated a saved day or requested an editor")
+		}
 	}
 }
 

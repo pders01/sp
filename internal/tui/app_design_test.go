@@ -16,7 +16,7 @@ func TestSharedUpdatesRouterCannotReachPrivateOrPublicationActions(t *testing.T)
 		loads++
 		return PrivatePage{Shared: "PUBLIC_UPDATE", Locked: true, HasPrivate: true}, nil
 	}, Save: func(string, string, string) error { saves++; return nil }})
-	app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, nil, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
+	app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
 		applies++
 		return TemplateApplyResult{}, nil
 	})
