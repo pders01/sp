@@ -3,28 +3,7 @@ package tui
 import (
 	"fmt"
 	"strings"
-
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/pders01/sp/internal/editor"
 )
-
-// EditorProvider resolves an editing dependency only after an explicit edit.
-// A resolution error leaves the read-only viewer running; it is never a signal
-// to fall back to an unwired external editor or discard a retained draft.
-type EditorProvider func() (*editor.Editor, error)
-
-func (n *Notebook) SetEditorProvider(resolve EditorProvider, save Saver, load func(string) (string, error)) {
-	n.editor, n.editorProvider, n.save, n.loader = nil, resolve, save, load
-}
-
-func (c *Calendar) SetEditorProvider(resolve EditorProvider, save Saver, load func(string) (string, error)) {
-	c.editor, c.editorProvider, c.save, c.loader = nil, resolve, save, load
-}
-
-func unavailableEdit(status func(string), err error) tea.Cmd {
-	status(fmt.Sprintf("Editor unavailable: %v; browsing remains available. Correct EDITOR/VISUAL and retry.", err))
-	return func() tea.Msg { return nil }
-}
 
 // SetTemplateResolver defers normalization/trust validation until application is
 // requested. The resolver configures SetTemplates on success and may be retried

@@ -15,7 +15,7 @@ func TestViewerDependenciesResolveOnlyForRequestedActions(t *testing.T) {
 	app := workflowApp(t, ModeNotebook, map[string]string{"2026-01-01": "saved"})
 	calls := 0
 	resolve := func() (*editor.Editor, error) { calls++; return nil, errors.New("synthetic missing editor") }
-	app.nb.SetEditorProvider(resolve, func(string, string, string) error { t.Fatal("failed dependency saved a note"); return nil }, func(string) (string, error) { return "saved", nil })
+	app.SetEditorProvider(resolve, func(string, string, string) error { t.Fatal("failed dependency saved a note"); return nil }, func(string) (string, error) { return "saved", nil })
 	app.View()
 	app.Update(privacyKey("?"))
 	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
@@ -34,6 +34,42 @@ func TestViewerDependenciesResolveOnlyForRequestedActions(t *testing.T) {
 	app.Update(privacyKey("e"))
 	if calls != 2 || app.privacy.editor == nil {
 		t.Fatal("private editing resolved an external dependency")
+	}
+}
+
+func TestExternalEditorResolvesOnceButReloadsEachView(t *testing.T) {
+	const date = "2026-01-01"
+	app := workflowApp(t, ModeCalendar, map[string]string{date: "cached"})
+	app.cal.SetCursor(date)
+	resolutions, loads := 0, 0
+	resolve := func() (*editor.Editor, error) {
+		resolutions++
+		return &editor.Editor{}, nil
+	}
+	save := func(string, string, string) error { t.Fatal("unexpected save"); return nil }
+	load := func(d string) (string, error) {
+		if d != date {
+			t.Fatal("wrong editor date")
+		}
+		loads++
+		return "", errors.New("stop before editor preparation")
+	}
+	app.SetEditorProvider(resolve, save, nil)
+	app.Update(privacyKey("e"))
+	if resolutions != 0 || !strings.Contains(app.cal.theme.StatusText(), "unavailable") {
+		t.Fatal("an incomplete provider could start editing cached text")
+	}
+	app.SetEditorProvider(resolve, save, load)
+	app.Update(privacyKey("i"))
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	app.Update(privacyKey("e"))
+	if resolutions != 1 || loads != 2 || app.IsQuitting() || app.days.Plaintext(date) != "cached" {
+		t.Fatal("views did not share editor resolution and require fresh baselines")
+	}
+	app.SetPrivacy(PrivacyHooks{})
+	app.SetEditorProvider(resolve, save, load)
+	if app.external.configured() || app.external.editor != nil || app.external.editorProvider != nil {
+		t.Fatal("protected viewer retained or reacquired external editing")
 	}
 }
 

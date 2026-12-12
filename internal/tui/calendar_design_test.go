@@ -227,7 +227,7 @@ func TestCalendarDesignUnlockedHistoryNeverLoadsPrivatePreviews(t *testing.T) {
 			return PrivatePage{Private: "PRIVATE_HISTORY_CANARY", HasPrivate: true}, nil
 		},
 	})
-	cal.loader = func(string) (string, error) {
+	cal.external.loader = func(string) (string, error) {
 		t.Fatal("calendar rendering/navigation called the editor loader")
 		return "", nil
 	}

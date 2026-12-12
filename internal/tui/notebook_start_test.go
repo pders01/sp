@@ -95,7 +95,7 @@ func TestNotebookEmptyStateOffersCreationWithoutSavingOnOpen(t *testing.T) {
 	if !strings.Contains(app.View(), "create today") {
 		t.Fatal("empty notebook does not offer creation")
 	}
-	got := recordEditDate(app.nb)
+	got := recordEditDate(app.external)
 	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if *got != app.nb.today || app.IsQuitting() {
 		t.Fatal("creation did not request today's note in place")

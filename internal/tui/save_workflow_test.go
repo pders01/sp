@@ -48,7 +48,7 @@ func TestSaveWorkflowExternalEditsSynchronizeBothViews(t *testing.T) {
 			app := workflowApp(t, mode, map[string]string{first: "old first", second: "old second"})
 			saves := 0
 			save := func(_, _, _ string) error { saves++; return nil }
-			app.cal.save, app.nb.save = save, save
+			app.external.save = save
 			app.nb.SetCurrentDate(first)
 			app.Update(workflowEdit(t, first, "old first", "updated first"))
 			if mode == ModeNotebook {
@@ -73,7 +73,7 @@ func TestSaveWorkflowCurrentPageRefreshPreservesReadingPosition(t *testing.T) {
 	original := strings.Repeat("line\n\n", 60)
 	app := workflowApp(t, ModeNotebook, map[string]string{date: original})
 	app.nb.viewport.SetYOffset(10)
-	app.nb.save = func(_, _, _ string) error { return nil }
+	app.external.save = func(_, _, _ string) error { return nil }
 	app.Update(workflowEdit(t, date, original, original+"new line\n"))
 	if app.nb.viewport.YOffset != 10 {
 		t.Fatal("refreshing the current page unexpectedly reset its scroll position")
@@ -84,7 +84,7 @@ func TestSaveWorkflowCalendarCreationPreservesNotebookFocus(t *testing.T) {
 	const oldDate, newDate = "2024-01-01", "2024-01-02"
 	app := workflowApp(t, ModeCalendar, map[string]string{oldDate: "existing note"})
 	app.cal.SetCursor(newDate)
-	app.cal.save = func(_, _, _ string) error { return nil }
+	app.external.save = func(_, _, _ string) error { return nil }
 	app.Update(workflowEdit(t, newDate, "", "new note"))
 	if app.nb.GetCurrentPage() != oldDate || !app.cal.HasData(newDate) {
 		t.Fatal("new publication changed notebook focus or was not marked in the calendar")
@@ -102,7 +102,7 @@ func TestSaveWorkflowClearingNoteRemovesStalePreview(t *testing.T) {
 			const date = "2024-01-01"
 			app := workflowApp(t, ModeNotebook, map[string]string{date: "old private text"})
 			app.nb.seedShared(date, shared)
-			app.nb.save = func(_, _, _ string) error { return nil }
+			app.external.save = func(_, _, _ string) error { return nil }
 			app.Update(workflowEdit(t, date, "old private text", ""))
 			if app.nb.days.Plaintext(date) != "" || app.cal.days.Preview(date) != shared || extractPreview(app.cal.days.Preview(date)) != shared {
 				t.Fatal("clearing private text left a stale preview or hid shared content")
@@ -125,7 +125,7 @@ func TestSaveWorkflowUnchangedAndFailedEditsDoNotCreatePages(t *testing.T) {
 			const date = "2024-01-01"
 			app := workflowApp(t, ModeCalendar, nil)
 			calls := 0
-			app.cal.save = func(_, _, _ string) error { calls++; return errors.New("disk full") }
+			app.external.save = func(_, _, _ string) error { calls++; return errors.New("disk full") }
 			content := ""
 			if failure {
 				content = "unsaved draft"
@@ -155,7 +155,7 @@ func TestSaveWorkflowExternalDurabilityWarningStillRefreshesViews(t *testing.T) 
 			const date = "2024-01-01"
 			app := workflowApp(t, mode, map[string]string{date: "old"})
 			save := func(_, _, _ string) error { return fmt.Errorf("sync: %w", scratchpad.ErrDurabilityUnconfirmed) }
-			app.cal.save, app.nb.save = save, save
+			app.external.save = save
 			msg := workflowEdit(t, date, "old", "published")
 			_, cmd := app.Update(msg)
 			if app.cal.days.Preview(date) != "published" || app.nb.days.Plaintext(date) != "published" {
@@ -359,8 +359,7 @@ func TestSaveWorkflowUnchangedExternalEditRefreshesLoadedSnapshot(t *testing.T) 
 			save := func(_, _, _ string) error { t.Fatal("unchanged edit should not save"); return nil }
 			load := func(string) (string, error) { return "fresh on disk", nil }
 			// Prepare the real buffer without running an interactive process.
-			app.cal.SetEditor(&editor.Editor{}, save, load)
-			app.nb.SetEditor(&editor.Editor{}, save, load)
+			app.external.SetEditor(&editor.Editor{}, save, load)
 			if mode == ModeCalendar {
 				app.cal.startEdit(date)
 			} else {

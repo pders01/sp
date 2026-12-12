@@ -19,14 +19,25 @@ func testViewerAt(dates []string, mode AppMode, today string) *App {
 }
 
 // Standalone rendering fixtures use the same constructors as App.
-func NewCalendar(dates []string) *Calendar { return newCalendar(notebook.New(dates)) }
+func NewCalendar(dates []string) *Calendar {
+	days := notebook.New(dates)
+	return newCalendar(days, &externalEdits{drafts: make(map[string]editDoneMsg), onLoad: days.SetPlaintext, onChange: days.SetPlaintext})
+}
 
 func NewNotebook(dates []string) *Notebook {
 	return newNotebookAt(dates, time.Now().Format(time.DateOnly))
 }
 
 func newNotebookAt(dates []string, today string) *Notebook {
-	return newNotebook(notebook.New(dates), today)
+	edits := &externalEdits{drafts: make(map[string]editDoneMsg)}
+	n := newNotebook(notebook.New(dates), today, edits)
+	edits.onLoad, edits.onChange = n.SetPageContent, n.SetPageContent
+	return n
+}
+
+func (n *Notebook) CurrentContent() (date, content string) {
+	date = n.GetCurrentPage()
+	return date, n.days.Plaintext(date)
 }
 
 func (c *Calendar) seedPlaintext(contents map[string]string) {

@@ -66,9 +66,9 @@ func TestSharedUpdatesExplicitSecondaryAndIndependentPositions(t *testing.T) {
 func TestSharedUpdatesIgnoreEditPublicationAndPastes(t *testing.T) {
 	n := sharedNotebook(t)
 	calls := 0
-	n.loader = func(string) (string, error) { calls++; return "PRIVATE_LOADED", nil }
-	n.save = func(string, string, string) error { calls++; return nil }
-	n.editorProvider = func() (*editor.Editor, error) { calls++; return nil, nil }
+	n.external.loader = func(string) (string, error) { calls++; return "PRIVATE_LOADED", nil }
+	n.external.save = func(string, string, string) error { calls++; return nil }
+	n.external.editorProvider = func() (*editor.Editor, error) { calls++; return nil, nil }
 	n.Update(privacyKey("c"))
 	date := n.GetCurrentPage()
 	for _, msg := range []tea.Msg{

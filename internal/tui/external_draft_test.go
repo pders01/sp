@@ -4,6 +4,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -31,11 +33,10 @@ func TestRetainedExternalDraftFollowsDateAcrossViewsAndIsNotOverwritten(t *testi
 		t.Fatal("comparison launched a template action")
 		return TemplateApplyResult{}, nil
 	})
-	app.cal.SetEditor(&editor.Editor{}, save, load)
-	app.nb.SetEditor(&editor.Editor{}, save, load)
-	app.cal.finishEdit(editDoneMsg{date: date, baseline: editstate.Baseline{Text: "base"}, path: oldPath})
+	app.external.SetEditor(&editor.Editor{}, save, load)
+	app.cal.Update(editDoneMsg{date: date, baseline: editstate.Baseline{Text: "base"}, path: oldPath})
 	app.drillToNotebook(date)
-	if cmd := app.nb.startEdit(date); cmd == nil || app.nb.review == nil {
+	if cmd := app.nb.startEdit(date); cmd != nil || app.nb.review == nil {
 		t.Fatal("retained calendar draft was not offered in notebook")
 	}
 	if app.nb.review.current != current || app.nb.review.draft != draft {
@@ -65,8 +66,8 @@ func TestRetainedExternalDraftFollowsDateAcrossViewsAndIsNotOverwritten(t *testi
 		t.Fatal("retry opened saved text instead of retained draft")
 	}
 	var baseline string
-	app.nb.save = func(_ string, original, _ string) error { baseline = original; return nil }
-	app.nb.finishEdit(editDoneMsg{date: date, baseline: editstate.Baseline{Text: current}, path: newPath, cleanup: func() { _ = os.Remove(newPath) }})
+	app.external.save = func(_ string, original, _ string) error { baseline = original; return nil }
+	app.nb.Update(editDoneMsg{date: date, baseline: editstate.Baseline{Text: current}, path: newPath, cleanup: func() { _ = os.Remove(newPath) }})
 	if baseline != current || app.cal.days.Preview(date) != draft || len(app.recoveries) != 1 {
 		t.Fatal("reviewed save did not use current baseline or sync views")
 	}
@@ -79,7 +80,7 @@ func TestExplicitExternalRecoveryStartsWithReviewAndRefusesPrivateMode(t *testin
 		t.Fatal(err)
 	}
 	app := workflowApp(t, ModeCalendar, map[string]string{date: "saved"})
-	app.nb.SetEditor(&editor.Editor{}, func(string, string, string) error { return nil }, func(string) (string, error) { return "saved", nil })
+	app.external.SetEditor(&editor.Editor{}, func(string, string, string) error { return nil }, func(string) (string, error) { return "saved", nil })
 	if err := app.ReviewExternalRecovery(date, path); err != nil || app.nb.review == nil || app.Mode() != ModeNotebook || app.canPop {
 		t.Fatalf("explicit recovery did not start a standalone review: %v", err)
 	}
@@ -93,6 +94,29 @@ func TestExplicitExternalRecoveryStartsWithReviewAndRefusesPrivateMode(t *testin
 	}
 }
 
+func TestProtectionDropsExternalReviewButKeepsRecovery(t *testing.T) {
+	const date, draft = "2026-01-01", "synthetic retained draft"
+	app := workflowApp(t, ModeNotebook, map[string]string{date: "saved"})
+	app.external.SetEditor(&editor.Editor{}, func(string, string, string) error {
+		return scratchpad.ErrConflict
+	}, func(string) (string, error) { return "current", nil })
+	msg := workflowEdit(t, date, "saved", draft)
+	app.Update(msg)
+	app.Update(privacyKey("e"))
+	if app.nb.review == nil || app.nb.review.draft != draft {
+		t.Fatal("expected a retained plaintext comparison")
+	}
+	app.SetPrivacy(PrivacyHooks{})
+	if app.nb.review != nil || len(app.external.drafts) != 0 || strings.Contains(app.View(), draft) {
+		t.Fatal("protected viewer retained a plaintext comparison or baseline")
+	}
+	var report strings.Builder
+	app.ReportRecoveries(&report)
+	if data, err := os.ReadFile(msg.path); err != nil || string(data) != draft || !strings.Contains(report.String(), strconv.Quote(msg.path)) {
+		t.Fatal("protection lost the retained buffer or its recovery path")
+	}
+}
+
 func TestMissingExternalDraftCanReloadSavedTextWithoutDeletingReference(t *testing.T) {
 	const date = "2026-01-01"
 	tmp := t.TempDir()
@@ -100,9 +124,9 @@ func TestMissingExternalDraftCanReloadSavedTextWithoutDeletingReference(t *testi
 		t.Setenv(name, tmp)
 	}
 	app := workflowApp(t, ModeNotebook, map[string]string{date: "saved"})
-	app.nb.SetEditor(&editor.Editor{}, func(string, string, string) error { return nil }, func(string) (string, error) { return "saved", nil })
+	app.external.SetEditor(&editor.Editor{}, func(string, string, string) error { return nil }, func(string) (string, error) { return "saved", nil })
 	missing := filepath.Join(tmp, "sp-missing.md")
-	app.nb.drafts[date] = editDoneMsg{date: date, baseline: editstate.Baseline{Text: "base"}, path: missing}
+	app.external.drafts[date] = editDoneMsg{date: date, baseline: editstate.Baseline{Text: "base"}, path: missing}
 	app.nb.startEdit(date)
 	app.Update(privacyKey("d"))
 	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -158,9 +182,9 @@ func TestExternalDurabilityRetryUsesPublishedBaselineAndActuallySaves(t *testing
 	}
 	n := NewNotebook([]string{"2026-01-01"})
 	defer n.Close()
-	n.save = func(string, string, string) error { return scratchpad.ErrDurabilityUnconfirmed }
-	n.finishEdit(editDoneMsg{date: "2026-01-01", baseline: editstate.Baseline{Text: "base"}, path: path})
-	pending := n.drafts["2026-01-01"]
+	n.external.save = func(string, string, string) error { return scratchpad.ErrDurabilityUnconfirmed }
+	n.Update(editDoneMsg{date: "2026-01-01", baseline: editstate.Baseline{Text: "base"}, path: path})
+	pending := n.external.drafts["2026-01-01"]
 	if pending.baseline.Text != "published" || !pending.baseline.Unconfirmed {
 		t.Fatal("retry kept superseded baseline")
 	}

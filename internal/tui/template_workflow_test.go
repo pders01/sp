@@ -351,7 +351,7 @@ func TestTemplateWorkflowPrivateLoadFailureNeverFallsBackToPlaintext(t *testing.
 			if _, next := app.Update(cmd()); next != nil {
 				t.Fatal("failed/missing private loader launched a fallback editor")
 			}
-			if app.privacy.editor != nil || app.cal.editor != nil || app.nb.editor != nil || app.cal.loader != nil || app.nb.loader != nil {
+			if app.privacy.editor != nil || app.external.editor != nil || app.external.loader != nil {
 				t.Fatal("a plaintext editing path remained available")
 			}
 			assertIndexExcludes(t, app, content)

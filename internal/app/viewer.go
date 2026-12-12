@@ -47,9 +47,7 @@ func NewViewer(mgr *scratchpad.Manager, cfg *config.Config, mode tui.AppMode, re
 			page, err := load(date)
 			return page.Text, err
 		}
-		save := makeExternalSaver(mgr)
-		cal.SetEditorProvider(editor.NewEditor, save, text)
-		nb.SetEditorProvider(editor.NewEditor, save, text)
+		view.SetEditorProvider(editor.NewEditor, makeExternalSaver(mgr), text)
 		view.SetPlaintextSource(makeSharedInspector(mgr), load)
 	}
 	view.SetTemplateHistory(archive.Applied)

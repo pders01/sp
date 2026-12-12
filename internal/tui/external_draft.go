@@ -12,14 +12,14 @@ import (
 )
 
 func (n *Notebook) editLabel() string {
-	if _, pending := n.drafts[n.GetCurrentPage()]; pending {
+	if _, pending := n.external.drafts[n.GetCurrentPage()]; pending {
 		return "review/retry"
 	}
 	return "edit"
 }
 
 func (c *Calendar) editLabel() string {
-	if _, pending := c.drafts[c.CursorDate()]; pending {
+	if _, pending := c.external.drafts[c.CursorDate()]; pending {
 		return "review/retry"
 	}
 	return "edit"

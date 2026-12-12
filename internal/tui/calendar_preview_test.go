@@ -178,7 +178,7 @@ func TestCalendarPreviewUXPrivacyPublicProjectionOnly(t *testing.T) {
 			cal.SetCursor(date)
 			defer app.Close()
 			loads := 0
-			cal.loader = func(string) (string, error) {
+			cal.external.loader = func(string) (string, error) {
 				t.Fatal("calendar preview called the editor loader")
 				return "", nil
 			}
@@ -194,7 +194,7 @@ func TestCalendarPreviewUXPrivacyPublicProjectionOnly(t *testing.T) {
 			})
 			// SetPrivacy deliberately clears the editor loader; rendering must
 			// also remain read-only if a caller subsequently wires one.
-			cal.loader = func(string) (string, error) {
+			cal.external.loader = func(string) (string, error) {
 				t.Fatal("preview requested document loading")
 				return "", nil
 			}
@@ -229,7 +229,7 @@ func TestCalendarPreviewUXEmptyAndUnavailable(t *testing.T) {
 	if !strings.Contains(cal.View(), "No entry for this day.") {
 		t.Fatal("empty date has no useful preview state")
 	}
-	cal.MarkDate("2020-08-31", "STALE_PUBLIC_CONTENT")
+	cal.days.SetPlaintext("2020-08-31", "STALE_PUBLIC_CONTENT")
 	cal.days.Inspect("2020-08-31", PublicPage{}, errors.New("synthetic load failure"))
 	view := ansi.Strip(cal.View())
 	if !strings.Contains(view, "Entry unavailable") || strings.Contains(view, "STALE_PUBLIC_CONTENT") {

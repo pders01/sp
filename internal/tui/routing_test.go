@@ -45,7 +45,7 @@ func TestClosedSessionOwnsDisplayAndInputOverDatePrompt(t *testing.T) {
 func TestLifecycleMessagesSettleBehindFocusedPrompt(t *testing.T) {
 	const date = "2026-01-01"
 	a := workflowApp(t, ModeNotebook, map[string]string{date: "before"})
-	a.nb.save = func(string, string, string) error { return nil }
+	a.external.save = func(string, string, string) error { return nil }
 	a.cal.theme.SetStatus("expired", time.Hour)
 	a.cal.theme.statusExpiry = time.Now().Add(-time.Hour)
 	a.nb.theme.SetStatus("persistent", 0)
@@ -70,7 +70,7 @@ func TestPrivateSessionDoesNotConsumeStaleExternalResult(t *testing.T) {
 	a := f.app
 	msg := workflowEdit(t, a.nb.GetCurrentPage(), "base", "external")
 	a.Update(msg)
-	if _, err := os.Stat(msg.path); err != nil || len(a.nb.drafts) != 0 || len(a.recoveries) != 0 {
+	if _, err := os.Stat(msg.path); err != nil || len(a.external.drafts) != 0 || len(a.recoveries) != 0 {
 		t.Fatal("private session processed an old external editor buffer")
 	}
 }

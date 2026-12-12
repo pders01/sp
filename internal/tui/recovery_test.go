@@ -24,7 +24,7 @@ func TestRecoveryReportSurvivesStatusChangesAndQuit(t *testing.T) {
 	}
 	recorded := 0
 	app.SetRecoveryRecorder(func(_, _ string) error { recorded++; return errors.New("synthetic index failure") }, nil)
-	app.nb.save = func(string, string, string) error { return scratchpad.ErrConflict }
+	app.external.save = func(string, string, string) error { return scratchpad.ErrConflict }
 	app.Update(editDoneMsg{date: date, baseline: editstate.Baseline{Text: "original"}, path: path})
 	app.nb.theme.SetStatus("unrelated transient message", 0)
 	app.Update(privacyKey("q"))

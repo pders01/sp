@@ -293,17 +293,14 @@ func (a *App) finishTemplateApply(msg templateAppliedMsg) (tea.Model, tea.Cmd) {
 		editorCmd := a.startPrivateEdit(msg.date)
 		return a, editorCmd
 	}
-	var editorCmd tea.Cmd
+	if !a.external.configured() {
+		cmd := a.templateSavedStatus()
+		return a, cmd
+	}
 	if a.mode == ModeCalendar {
-		editorCmd = a.cal.startEdit(msg.date)
-	} else {
-		editorCmd = a.nb.startEdit(msg.date)
+		return a, a.cal.startEdit(msg.date)
 	}
-	if editorCmd != nil {
-		return a, editorCmd
-	}
-	cmd := a.templateStatus("Templates saved", false)
-	return a, cmd
+	return a, a.nb.startEdit(msg.date)
 }
 
 func (a *App) setTemplatePersistentStatus(text string) {
@@ -339,16 +336,12 @@ func (c *templateChooser) feedbackText() string {
 	return c.feedback
 }
 
-func (a *App) templateStatus(text string, isError bool) tea.Cmd {
+func (a *App) templateSavedStatus() tea.Cmd {
 	watcher := a.cal.theme
 	if a.mode == ModeNotebook {
 		watcher = a.nb.theme
 	}
-	if isError {
-		watcher.SetStatus(text, 2*time.Second)
-		return watcher.expireStatusCmd(2 * time.Second)
-	}
-	watcher.SetStatus(text, 1500*time.Millisecond)
+	watcher.SetStatus("Templates saved", 1500*time.Millisecond)
 	return watcher.expireStatusCmd(1500 * time.Millisecond)
 }
 

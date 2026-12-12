@@ -302,7 +302,7 @@ func TestNotebookEditUsesCurrentPage(t *testing.T) {
 	for _, key := range []tea.KeyMsg{{Type: tea.KeyEnter}, privacyKey("e"), privacyKey("i")} {
 		nb := NewNotebook([]string{"2024-01-15", "2024-01-16", "2024-01-17"})
 		nb.SetCurrentDate("2024-01-16")
-		got := recordEditDate(nb)
+		got := recordEditDate(nb.external)
 		nb.Update(key)
 		if *got != "2024-01-16" || nb.IsQuitting() {
 			t.Fatalf("key %v did not edit the current page in place", key)

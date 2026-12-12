@@ -8,10 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/pders01/sp/internal/editor"
-	"github.com/pders01/sp/internal/editstate"
 	"github.com/pders01/sp/internal/notebook"
-	"github.com/pders01/sp/internal/scratchpad"
 )
 
 // CalendarView selects which granularity the calendar renders.
@@ -45,37 +42,29 @@ type Calendar struct {
 	width              int
 	height             int
 	theme              *themeWatcher
-	editor             *editor.Editor
-	editorProvider     EditorProvider
-	save               Saver
-	loader             func(date string) (string, error)
+	external           *externalEdits
 	templatesAvailable bool
 	dateJumpAvailable  bool
 	privacyEnabled     bool
 	privacyState       func() string
 	canRelock          bool
-	onChange           func(date, content string)
-	onLoad             func(date, content string)
-	onRecovery         func(scratchpad.RecoveryReference)
-	onConsumed         func(date, path string)
 	keyHelp            *keyHelp
-	drafts             map[string]editDoneMsg
 	review             *externalDraftReview
 }
 
-func newCalendar(days *notebook.Index) *Calendar {
+func newCalendar(days *notebook.Index, edits *externalEdits) *Calendar {
 	now := time.Now()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	return &Calendar{
-		icons:  DefaultIconSet(),
-		days:   days,
-		drafts: make(map[string]editDoneMsg),
-		cursor: today,
-		today:  today,
-		view:   ViewMonth,
-		width:  80,
-		height: 24,
-		theme:  newThemeWatcher(ThemePrefAuto),
+		icons:    DefaultIconSet(),
+		days:     days,
+		external: edits,
+		cursor:   today,
+		today:    today,
+		view:     ViewMonth,
+		width:    80,
+		height:   24,
+		theme:    newThemeWatcher(ThemePrefAuto),
 	}
 }
 
@@ -83,13 +72,6 @@ func newCalendar(days *notebook.Index) *Calendar {
 // watchers pick up the value.
 func (c *Calendar) SetThemePref(pref string) {
 	c.theme.SetPref(pref)
-}
-
-func (c *Calendar) SetEditor(ed *editor.Editor, save Saver, load func(date string) (string, error)) {
-	c.editor = ed
-	c.editorProvider = nil
-	c.save = save
-	c.loader = load
 }
 
 // extractPreview returns the first non-empty line of body, with leading
@@ -144,10 +126,13 @@ func (c *Calendar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.theme.HandleStatusExpire()
 		return c, nil
 	case editDoneMsg:
-		return c.finishEdit(msg)
+		cmd := c.external.finish(msg, c.theme)
+		return c, cmd
 	case tea.KeyMsg:
 		if c.review != nil {
-			return c.updateDraftReview(msg)
+			var cmd tea.Cmd
+			c.review, cmd = c.external.updateReview(c.review, msg)
+			return c, cmd
 		}
 		if c.keyHelp != nil {
 			if c.keyHelp.update(msg) {
@@ -158,11 +143,6 @@ func (c *Calendar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return c.handleKey(msg)
 	}
 	return c, nil
-}
-
-func (c *Calendar) finishEdit(msg editDoneMsg) (tea.Model, tea.Cmd) {
-	cmd := finishExternalDraft(msg, c.save, c.drafts, c.theme, c.onChange, c.MarkDate, c.onRecovery, c.onConsumed)
-	return c, cmd
 }
 
 func (c *Calendar) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -216,9 +196,6 @@ func (c *Calendar) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return c, nil
 		}
 		cmd := c.startEdit(c.CursorDate())
-		if cmd == nil {
-			c.theme.SetStatus("Editor unavailable; browsing remains available.", 0)
-		}
 		return c, cmd
 	}
 
@@ -757,41 +734,9 @@ func (c *Calendar) SetCursor(date string) {
 	c.view = ViewMonth
 }
 
-// MarkDate publishes a standalone plaintext calendar edit.
-func (c *Calendar) MarkDate(date, content string) {
-	c.days.SetPlaintext(date, content)
-}
-
 func (c *Calendar) startEdit(date string) tea.Cmd {
-	if c.editor == nil && c.editorProvider != nil {
-		ed, err := c.editorProvider()
-		if err != nil {
-			return unavailableEdit(func(text string) { c.theme.SetStatus(text, 0) }, err)
-		}
-		c.editor = ed
-	}
-	if c.editor == nil || c.save == nil || c.loader == nil {
-		return nil
-	}
-	content, lerr := c.loader(date)
-	if lerr != nil {
-		c.theme.SetStatus(fmt.Sprintf("load: %v", lerr), 2*time.Second)
-		return c.theme.expireStatusCmd(2 * time.Second)
-	}
-	if c.onLoad != nil {
-		c.onLoad(date, content)
-	} else if c.HasData(date) || content != "" {
-		c.MarkDate(date, content)
-	}
-	if draft, ok := c.drafts[date]; ok {
-		c.review = reviewExternalDraft(draft, content, c.width, c.height)
-		return func() tea.Msg { return nil }
-	}
-	cmd, perr := prepareExternalDraft(c.editor, date, editstate.Baseline{Text: content}, content, c.onRecovery)
-	if perr != nil {
-		c.theme.SetStatus(fmt.Sprintf("editor prepare: %v", perr), 2*time.Second)
-		return c.theme.expireStatusCmd(2 * time.Second)
-	}
+	var cmd tea.Cmd
+	c.review, cmd = c.external.start(date, c.theme, c.width, c.height)
 	return cmd
 }
 

@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -10,10 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/pders01/sp/internal/editor"
-	"github.com/pders01/sp/internal/editstate"
 	"github.com/pders01/sp/internal/notebook"
-	"github.com/pders01/sp/internal/scratchpad"
 )
 
 // readerDocument is the active decrypted document or its load failure.
@@ -40,10 +36,7 @@ type Notebook struct {
 	popping            bool
 	icons              IconSet
 	theme              *themeWatcher
-	editor             *editor.Editor
-	editorProvider     EditorProvider
-	save               Saver
-	loader             func(date string) (string, error)
+	external           *externalEdits
 	templatesAvailable bool
 	dateJumpAvailable  bool
 	privacyEnabled     bool
@@ -53,22 +46,17 @@ type Notebook struct {
 	inspectShared      func(string) (PublicPage, error)
 	shared             *sharedUpdates
 	sharedPositions    map[string]int // Read-only shared offsets; never private text.
-	onChange           func(date, content string)
-	onLoad             func(date, content string)
-	onRecovery         func(scratchpad.RecoveryReference)
-	onConsumed         func(date, path string)
 	canPop             bool
 	keyHelp            *keyHelp
-	drafts             map[string]editDoneMsg
 	review             *externalDraftReview
 }
 
-func newNotebook(days *notebook.Index, today string) *Notebook {
+func newNotebook(days *notebook.Index, today string, edits *externalEdits) *Notebook {
 	pages := days.Dates()
 	return &Notebook{
 		days:            days,
 		pages:           pages,
-		drafts:          make(map[string]editDoneMsg),
+		external:        edits,
 		positions:       make(map[string]int),
 		sharedPositions: make(map[string]int),
 		current:         notebookStartIndex(pages, today),
@@ -84,13 +72,6 @@ func newNotebook(days *notebook.Index, today string) *Notebook {
 // watchers and the first render pick up the value.
 func (n *Notebook) SetThemePref(pref string) {
 	n.theme.SetPref(pref)
-}
-
-func (n *Notebook) SetEditor(ed *editor.Editor, save Saver, load func(date string) (string, error)) {
-	n.editor = ed
-	n.editorProvider = nil
-	n.save = save
-	n.loader = load
 }
 
 // Init initializes the notebook
@@ -131,13 +112,16 @@ func (n *Notebook) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		n.theme.HandleStatusExpire()
 		return n, nil
 	case editDoneMsg:
-		return n.finishEdit(msg)
+		cmd := n.external.finish(msg, n.theme)
+		return n, cmd
 	case tea.KeyMsg:
 		if n.sharedActive() {
 			return n.updateShared(msg)
 		}
 		if n.review != nil {
-			return n.updateDraftReview(msg)
+			var cmd tea.Cmd
+			n.review, cmd = n.external.updateReview(n.review, msg)
+			return n, cmd
 		}
 		if n.keyHelp != nil {
 			if n.keyHelp.update(msg) {
@@ -154,55 +138,9 @@ func (n *Notebook) startEdit(date string) tea.Cmd {
 	if n.sharedActive() {
 		return nil
 	}
-	if n.editor == nil && n.editorProvider != nil {
-		ed, err := n.editorProvider()
-		if err != nil {
-			return unavailableEdit(func(text string) { n.theme.SetStatus(text, 0) }, err)
-		}
-		n.editor = ed
-	}
-	if n.editor == nil || n.save == nil {
-		return nil
-	}
-	original := n.days.Plaintext(date)
-	if n.loader != nil {
-		content, err := n.loader(date)
-		if err != nil {
-			n.flashError(fmt.Sprintf("load: %v", err))
-			return n.theme.expireStatusCmd(2 * time.Second)
-		}
-		original = content
-		if n.onLoad != nil {
-			n.onLoad(date, content)
-		} else {
-			if content != "" || n.days.Day(date).HasPrivate {
-				n.days.SetPlaintext(date, content)
-			}
-			n.updateViewportContent()
-		}
-	}
-	if draft, ok := n.drafts[date]; ok {
-		n.review = reviewExternalDraft(draft, original, n.width, n.height)
-		return func() tea.Msg { return nil }
-	}
-	cmd, err := prepareExternalDraft(n.editor, date, editstate.Baseline{Text: original}, original, n.onRecovery)
-	if err != nil {
-		n.flashError(fmt.Sprintf("editor prepare: %v", err))
-		return n.theme.expireStatusCmd(2 * time.Second)
-	}
+	var cmd tea.Cmd
+	n.review, cmd = n.external.start(date, n.theme, n.width, n.height)
 	return cmd
-}
-
-// finishEdit reads the edited buffer, persists changes, and refreshes
-// the rendered viewport. Failures retain the buffer and show its path
-// without a timeout; cleanup happens only after success or an unchanged edit.
-func (n *Notebook) finishEdit(msg editDoneMsg) (tea.Model, tea.Cmd) {
-	cmd := finishExternalDraft(msg, n.save, n.drafts, n.theme, n.onChange, n.SetPageContent, n.onRecovery, n.onConsumed)
-	return n, cmd
-}
-
-func (n *Notebook) flashError(text string) {
-	n.theme.SetStatus(text, 2*time.Second)
 }
 
 func (n *Notebook) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -228,9 +166,6 @@ func (n *Notebook) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return n, nil // Literal key-name text is not an edit/create action.
 		}
 		cmd := n.startEdit(n.editDate())
-		if cmd == nil {
-			n.theme.SetStatus("Editor unavailable; browsing remains available.", 0)
-		}
 		return n, cmd
 	case "c":
 		n.openShared()
@@ -478,12 +413,6 @@ func (n *Notebook) IsPopping() bool { return n.popping }
 func (n *Notebook) ClearState() {
 	n.quitting = false
 	n.popping = false
-}
-
-// CurrentContent never substitutes shared updates for personal text.
-func (n *Notebook) CurrentContent() (date, content string) {
-	date = n.GetCurrentPage()
-	return date, n.days.Plaintext(date)
 }
 
 // AddPage extends navigation only. Visiting a date is not a publication.

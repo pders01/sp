@@ -116,7 +116,7 @@ func TestCalendarMonthEditUsesCursorWithoutDrilling(t *testing.T) {
 	for _, key := range []tea.KeyMsg{privacyKey("e"), privacyKey("i")} {
 		c := NewCalendar(nil)
 		c.SetCursor("2001-02-03")
-		got := recordEditDate(c)
+		got := recordEditDate(c.external)
 		c.Update(key)
 		if *got != c.CursorDate() || c.GetSelectedDate() != "" || c.IsQuitting() {
 			t.Fatalf("key %v did not edit the focused calendar date in place", key)
@@ -128,7 +128,7 @@ func TestCalendarMonthEditUsesCursorWithoutDrilling(t *testing.T) {
 func TestCalendarYearEKeyIgnored(t *testing.T) {
 	cal := NewCalendar(nil)
 	cal.view = ViewYear
-	got := recordEditDate(cal)
+	got := recordEditDate(cal.external)
 
 	model, _ := cal.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'e'}})
 	cal = model.(*Calendar)

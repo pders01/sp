@@ -94,9 +94,11 @@ func (a *App) SetPrivacy(hooks PrivacyHooks) {
 	a.nb.privacyEnabled = true
 	a.cal.privacyEnabled = true
 	// Defense in depth: do not leave an external editing path wired.
-	a.nb.editor, a.nb.save, a.nb.loader = nil, nil, nil
-	a.cal.editor, a.cal.save, a.cal.loader = nil, nil, nil
-	a.nb.editorProvider, a.cal.editorProvider = nil, nil
+	a.external.editor, a.external.editorProvider = nil, nil
+	a.external.save, a.external.loader = nil, nil
+	a.cal.review, a.nb.review = nil, nil
+	// Drop plaintext baselines, not the retained files or their report paths.
+	clear(a.external.drafts)
 	// An archive loaded in protected mode already has public snapshots.
 	// Switching modes or replacing hooks requires fresh inspection.
 	if !preloaded && hooks.Inspect != nil {

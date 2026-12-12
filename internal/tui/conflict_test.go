@@ -22,7 +22,7 @@ func TestNotebookLoadsCurrentContentBeforeEditing(t *testing.T) {
 	defer nb.Close()
 	nb.seedPlaintext(map[string]string{date: "stale preview"})
 	loaded := false
-	nb.SetEditor(&editor.Editor{}, func(_, _, _ string) error { return nil }, func(gotDate string) (string, error) {
+	nb.external.SetEditor(&editor.Editor{}, func(_, _, _ string) error { return nil }, func(gotDate string) (string, error) {
 		loaded = true
 		if gotDate != date {
 			t.Errorf("load date = %q", gotDate)
@@ -48,7 +48,7 @@ func TestNotebookFinishEditUsesOriginalSnapshot(t *testing.T) {
 	// A model cache change must not replace the snapshot from editor startup.
 	nb.seedPlaintext(map[string]string{date: "edited"})
 	calls := 0
-	nb.save = func(gotDate, original, content string) error {
+	nb.external.save = func(gotDate, original, content string) error {
 		calls++
 		if gotDate != date || original != "original" || content != "edited" {
 			t.Errorf("save(%q, %q, %q)", gotDate, original, content)
@@ -75,7 +75,7 @@ func TestCalendarConflictRetainsBuffer(t *testing.T) {
 	cal := NewCalendar([]string{date})
 	defer cal.Close()
 	cal.seedPlaintext(map[string]string{date: "original"})
-	cal.save = func(gotDate, original, content string) error {
+	cal.external.save = func(gotDate, original, content string) error {
 		if gotDate != date || original != "original" || content != "edited" {
 			t.Errorf("save(%q, %q, %q)", gotDate, original, content)
 		}

@@ -164,7 +164,6 @@ func TestSharedRefreshAfterFirstExternalAppend(t *testing.T) {
 				app.SetPrivacy(store.hooks())
 			} else {
 				app.nb.SetPageContent(date, store.private[date])
-				app.cal.MarkDate(date, store.private[date])
 				app.SetPlaintextSource(store.hooks().Inspect, nil)
 			}
 			app.Update(tea.KeyMsg{Type: tea.KeyEnter})

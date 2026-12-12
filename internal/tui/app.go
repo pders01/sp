@@ -28,6 +28,7 @@ const (
 // re-init flicker between views.
 type App struct {
 	days             *notebook.Index
+	external         *externalEdits
 	loadPlaintext    func(string) (notebook.PlaintextPage, error)
 	cal              *Calendar
 	nb               *Notebook
@@ -55,9 +56,11 @@ func NewApp(days *notebook.Index, mode AppMode) *App {
 }
 
 func newAppAt(days *notebook.Index, mode AppMode, today string) *App {
-	cal, nb := newCalendar(days), newNotebook(days, today)
+	external := &externalEdits{drafts: make(map[string]editDoneMsg)}
+	cal, nb := newCalendar(days, external), newNotebook(days, today, external)
 	app := &App{
 		days:             days,
+		external:         external,
 		cal:              cal,
 		nb:               nb,
 		mode:             mode,
@@ -69,11 +72,8 @@ func newAppAt(days *notebook.Index, mode AppMode, today string) *App {
 	if mode == ModeNotebook {
 		nb.announceStart()
 	}
-	nb.drafts = cal.drafts // A failed draft follows its date across both views.
-	cal.onChange, nb.onChange = app.noteChanged, app.noteChanged
-	cal.onLoad, nb.onLoad = app.noteLoaded, app.noteLoaded
-	cal.onRecovery, nb.onRecovery = app.trackRecovery, app.trackRecovery
-	cal.onConsumed, nb.onConsumed = app.consumedRecovery, app.consumedRecovery
+	external.onChange, external.onLoad = app.noteChanged, app.noteLoaded
+	external.onRecovery, external.onConsumed = app.trackRecovery, app.consumedRecovery
 	if !days.Protected() && mode == ModeNotebook {
 		nb.updateViewportContent()
 	}

@@ -119,7 +119,7 @@ func TestDatePromptOwnsActionsAndRequiresPhysicalConfirmation(t *testing.T) {
 		t.Fatal("date prompt applied a template")
 		return TemplateApplyResult{}, nil
 	})
-	got := recordEditDate(app.nb)
+	got := recordEditDate(app.external)
 	app.Update(privacyKey("d"))
 	for _, text := range []string{"a", "e", "u", "q", "ctrl+c", "enter"} {
 		app.Update(privacyKey(text))

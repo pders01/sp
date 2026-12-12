@@ -12,10 +12,12 @@ import (
 	"github.com/pders01/sp/internal/editstate"
 )
 
+func (e *externalEdits) SetEditor(ed *editor.Editor, save Saver, load func(string) (string, error)) {
+	e.editor, e.save, e.loader = ed, save, load
+}
+
 // Stop at the live read: these routing tests must not create an editor buffer.
-func recordEditDate(view interface {
-	SetEditor(*editor.Editor, Saver, func(string) (string, error))
-}) *string {
+func recordEditDate(view *externalEdits) *string {
 	var got string
 	view.SetEditor(&editor.Editor{}, func(string, string, string) error { return nil }, func(date string) (string, error) {
 		got = date
@@ -49,7 +51,7 @@ func TestNotebookFinishEditPersistsChanges(t *testing.T) {
 	nb.seedPlaintext(map[string]string{"2024-01-01": "# Old\n"})
 
 	saved := map[string]string{}
-	nb.save = func(date, original, content string) error {
+	nb.external.save = func(date, original, content string) error {
 		if original != "# Old\n" {
 			t.Errorf("original content = %q", original)
 		}
@@ -103,7 +105,7 @@ func TestNotebookFinishEditPreservesBufferOnFailure(t *testing.T) {
 			defer nb.Close()
 			nb.seedPlaintext(map[string]string{date: "# Old\n"})
 			saveCalls := 0
-			nb.save = func(_, _, _ string) error {
+			nb.external.save = func(_, _, _ string) error {
 				saveCalls++
 				return errors.New("disk full")
 			}
@@ -171,7 +173,7 @@ func TestNotebookFinishEditRetriesAfterSaveFailure(t *testing.T) {
 	defer nb.Close()
 	nb.seedPlaintext(map[string]string{date: "# Old\n"})
 	saveCalls := 0
-	nb.save = func(gotDate, original, content string) error {
+	nb.external.save = func(gotDate, original, content string) error {
 		saveCalls++
 		if original != "# Old\n" {
 			t.Errorf("retry original = %q", original)
@@ -227,7 +229,7 @@ func TestNotebookFinishEditCleansUnchangedBuffer(t *testing.T) {
 	nb := NewNotebook([]string{date})
 	defer nb.Close()
 	nb.seedPlaintext(map[string]string{date: "# Old\n"})
-	nb.save = func(_, _, _ string) error {
+	nb.external.save = func(_, _, _ string) error {
 		t.Error("unchanged buffer should not be saved")
 		return nil
 	}
@@ -278,7 +280,7 @@ func TestCalendarFinishEditUpdatesHasData(t *testing.T) {
 
 	cal := NewCalendar(nil)
 	defer cal.Close()
-	cal.save = func(_, _, _ string) error { return nil }
+	cal.external.save = func(_, _, _ string) error { return nil }
 
 	model, _ := cal.Update(editDoneMsg{
 		date: "2024-05-04",
