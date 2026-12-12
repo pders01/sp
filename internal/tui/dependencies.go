@@ -36,20 +36,11 @@ func (a *App) SetTemplateResolver(resolve func() error) {
 
 func (a *App) openTemplateChooser() bool {
 	if a.templateResolver != nil {
-		history := a.appliedTemplates
 		if err := a.templateResolver(); err != nil {
 			a.SetNotice(fmt.Sprintf("Templates unavailable: %v; browsing and ordinary editing remain available.", err))
 			return true
 		}
 		a.templateResolver = nil
-		for date, ids := range history {
-			if a.appliedTemplates[date] == nil {
-				a.appliedTemplates[date] = make(map[string]bool)
-			}
-			for id, applied := range ids {
-				a.appliedTemplates[date][id] = applied
-			}
-		}
 	}
 	return a.startTemplateChooser()
 }

@@ -49,7 +49,9 @@ func TestViewerTemplateResolutionAndHistoryAreActionScoped(t *testing.T) {
 	if calls != 1 || app.templateChooser != nil || app.IsQuitting() || !strings.Contains(app.nb.theme.StatusText(), "Templates unavailable") {
 		t.Fatal("invalid template config prevented safe browsing")
 	}
-	app.appliedTemplates["2026-01-01"] = map[string]bool{"one": true}
+	app.SetTemplateHistory(map[string][]string{"2026-01-01": {"one"}, "2026-01-02": {"deleted"}})
+	app.SetPlaintextSource(func(string) (PublicPage, error) { return PublicPage{}, nil }, nil)
+	app.refreshPublicPage("2026-01-02")
 	app.SetTemplateResolver(func() error {
 		app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, nil, func(_ context.Context, _ string, _ []TemplateSelection) (TemplateApplyResult, error) {
 			return TemplateApplyResult{}, nil
@@ -59,6 +61,9 @@ func TestViewerTemplateResolutionAndHistoryAreActionScoped(t *testing.T) {
 	app.Update(privacyKey("a"))
 	if app.templateChooser == nil || !app.templateApplied("2026-01-01", "one") {
 		t.Fatal("lazy template resolution lost loaded application history")
+	}
+	if app.templateApplied("2026-01-02", "deleted") {
+		t.Fatal("resolving templates restored history for a deleted note")
 	}
 }
 

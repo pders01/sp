@@ -132,7 +132,7 @@ func TestPublicDiscoveryLoadsPersonalTextOnlyOnReaderEntry(t *testing.T) {
 	public = PublicPage{}
 	app.Update(tea.KeyMsg{Type: tea.KeyLeft})
 	app.Update(tea.KeyMsg{Type: tea.KeyRight})
-	if app.cal.HasData(date) || app.days.Plaintext(date) != "" || app.nb.sharedText(date) != "" || strings.Contains(app.View(), "new personal note") {
+	if app.cal.HasData(date) || app.templateApplied(date, "work") || app.days.Plaintext(date) != "" || app.nb.sharedText(date) != "" || strings.Contains(app.View(), "new personal note") {
 		t.Fatal("deleted record left stale text or a saved marker")
 	}
 }

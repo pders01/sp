@@ -70,6 +70,10 @@ func newTemplateChooser(date string) *templateChooser {
 }
 
 func (a *App) setApplied(date string, ids []string) {
+	if len(ids) == 0 {
+		delete(a.appliedTemplates, date)
+		return
+	}
 	if a.appliedTemplates == nil {
 		a.appliedTemplates = make(map[string]map[string]bool)
 	}
@@ -79,13 +83,22 @@ func (a *App) setApplied(date string, ids []string) {
 	}
 }
 
+// SetTemplateHistory installs the archive snapshot before the user navigates.
+// Resolving template definitions later must not resurrect stale date metadata.
+func (a *App) SetTemplateHistory(applied map[string][]string) {
+	a.appliedTemplates = make(map[string]map[string]bool, len(applied))
+	for date, ids := range applied {
+		a.setApplied(date, ids)
+	}
+}
+
+// SetTemplates keeps loaded history unless a replacement is supplied.
 func (a *App) SetTemplates(options []DayTemplate, applied map[string][]string, apply TemplateApplier) {
 	a.templates = append([]DayTemplate(nil), options...)
 	a.cal.templatesAvailable = len(options) > 0 && apply != nil
 	a.nb.templatesAvailable = len(options) > 0 && apply != nil
-	a.appliedTemplates = make(map[string]map[string]bool, len(applied))
-	for date, ids := range applied {
-		a.setApplied(date, ids)
+	if applied != nil {
+		a.SetTemplateHistory(applied)
 	}
 	a.applyTemplates = apply
 }

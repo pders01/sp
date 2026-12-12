@@ -80,6 +80,7 @@ func (a *App) SetPrivacy(hooks PrivacyHooks) {
 	}
 	preloaded := a.privacy == nil && a.days.Protected()
 	a.days.Protect()
+	clear(a.appliedTemplates)
 	a.privacy = &privacyState{hooks: hooks}
 	a.nb.inspectShared, a.loadPlaintext = hooks.Inspect, nil
 	a.installPrivacyIndicators()
@@ -111,6 +112,9 @@ func (a *App) refreshPublicPage(date string) {
 	page, err := a.nb.inspectShared(date)
 	a.days.Inspect(date, page, err)
 	day := a.days.Day(date)
+	if err == nil && !day.HasPrivate {
+		delete(a.appliedTemplates, date)
+	}
 	if !known && day.Exists {
 		a.nb.AddPage(date)
 	}

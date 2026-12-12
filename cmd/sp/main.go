@@ -174,6 +174,7 @@ func runApp(mgr *scratchpad.Manager, ed *editor.Editor, icons tui.IconSet, cfg *
 		}
 		app.SetPlaintextSource(makeSharedInspector(mgr), makePlaintextLoader(mgr))
 	}
+	app.SetTemplateHistory(applied)
 	app.SetTemplateResolver(func() error {
 		definitions, err := templateDefinitions(cfg)
 		if err != nil {
@@ -183,7 +184,7 @@ func runApp(mgr *scratchpad.Manager, ed *editor.Editor, icons tui.IconSet, cfg *
 		for _, definition := range definitions {
 			options = append(options, tui.DayTemplate{ID: definition.ID, Name: definition.Name})
 		}
-		app.SetTemplates(options, applied, makeTemplateApplier(mgr, definitions, private))
+		app.SetTemplates(options, nil, makeTemplateApplier(mgr, definitions, private))
 		return nil
 	})
 	app.SetRecoveryRecorder(mgr.RecordBufferRecovery, mgr.ForgetBufferRecovery)
