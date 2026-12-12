@@ -1,7 +1,6 @@
 // Package editorterminal owns editor-independent terminal/input and encrypted
 // session coordination. Run is protected admission: unavailable OS enforcement
-// fails before terminal/manager/driver access. RunExperiment is explicitly
-// synthetic and never a protected fallback. RunInMemory is an explicitly opted-in
+// fails before terminal/manager/driver access. RunInMemory is an explicitly opted-in
 // trusted in-process adapter, not OS protection or shipping approval. No native
 // sandbox backend is yet approved; normal SP defaults remain unchanged.
 //

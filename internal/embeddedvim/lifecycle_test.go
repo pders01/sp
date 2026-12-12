@@ -249,7 +249,7 @@ func TestWasmInputFaultCanSealKnownDraftAfterExplicitLossConsent(t *testing.T) {
 		t.Fatal("rebuild the shared public guest assets")
 	}
 	var ui *UI
-	owner, err := privateedit.OpenExperimentWithDriver(context.Background(), manager,
+	owner, err := privateedit.OpenInMemory(context.Background(), manager,
 		editorcore.Options{DocumentID: syntheticDate, Width: 80, Height: 20},
 		func(ctx context.Context, options editorcore.Options, text string) (editorcore.UI, error) {
 			var openErr error

@@ -11,7 +11,6 @@ import (
 
 type forbiddenDriver struct{ called *bool }
 
-func (forbiddenDriver) ID() string { return "forbidden-test" }
 func (d forbiddenDriver) OpenProtected(context.Context, editorcore.Options, string) (editorcore.UI, error) {
 	*d.called = true
 	return nil, editorcore.ErrUnsupported
@@ -22,9 +21,6 @@ func TestProtectedTerminalRejectsBeforeTTYManagerOrEitherFactory(t *testing.T) {
 	options := Options{Driver: forbiddenDriver{called: &called}, InMemory: func(context.Context, editorcore.Options, string) (editorcore.UI, error) {
 		called = true
 		return nil, editorcore.ErrUnsupported
-	}, Experiment: func(context.Context, editorcore.Options, string) (editorcore.UI, error) {
-		called = true
-		return nil, editorcore.ErrUnsupported
 	}}
 	report, err := Run(context.Background(), options)
 	if !errors.Is(err, editorsandbox.ErrUnavailable) || called || report.Editor != nil || report.PendingInput || !report.Outcome.Closed {
@@ -32,9 +28,16 @@ func TestProtectedTerminalRejectsBeforeTTYManagerOrEitherFactory(t *testing.T) {
 	}
 }
 
-func TestExperimentMustBeExplicitAndCannotSelectProtectedDriver(t *testing.T) {
+func TestInMemoryRequiresOneExplicitFactoryAndNoNativeDriver(t *testing.T) {
 	called := false
-	if _, err := RunExperiment(context.Background(), Options{Driver: forbiddenDriver{called: &called}}); !errors.Is(err, ErrRetained) || called {
-		t.Fatal("experiment implicitly selected another driver or mode")
+	driver := forbiddenDriver{called: &called}
+	open := func(context.Context, editorcore.Options, string) (editorcore.UI, error) {
+		called = true
+		return nil, editorcore.ErrUnsupported
+	}
+	for _, options := range []Options{{}, {Driver: driver}, {InMemory: open, Driver: driver}} {
+		if _, err := RunInMemory(context.Background(), options); !errors.Is(err, ErrRetained) || called {
+			t.Fatal("missing or ambiguous in-memory selection reached a driver or terminal")
+		}
 	}
 }

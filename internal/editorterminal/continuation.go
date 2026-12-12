@@ -26,7 +26,7 @@ type continuation struct {
 // Fresh physical K/y consent is needed for possible-loss release.
 func ResumeInMemory(ctx context.Context, o Options, retained Report) (Report, error) {
 	c := retained.continuation
-	if c == nil || c.manager == nil || c.editor == nil || c.manager != o.Manager || c.document != o.DocumentID || c.editor != retained.Editor || o.InMemory == nil || o.Experiment != nil || o.Driver != nil {
+	if c == nil || c.manager == nil || c.editor == nil || c.manager != o.Manager || c.document != o.DocumentID || c.editor != retained.Editor || o.InMemory == nil || o.Driver != nil {
 		return retained, ErrRetained
 	}
 	c.mu.Lock()

@@ -31,20 +31,14 @@ func OpenDriver(ctx context.Context, manager *scratchpad.Manager, options editor
 	return openWithFactory(ctx, manager, options, driver.OpenProtected)
 }
 
-// OpenExperimentWithDriver is only for disposable synthetic evaluations. Its
-// separate factory type conveys NO OS enforcement and is never a fallback.
-func OpenExperimentWithDriver(ctx context.Context, manager *scratchpad.Manager, options editorcore.Options, open editorcore.ExperimentFactory) (*Embedded, error) {
-	return openWithFactory(ctx, manager, options, open)
-}
-
 // OpenInMemory prepares one authenticated edit for an explicitly selected
 // capability-limited in-process UI. This is NOT OS enforcement or a native
 // fallback. Native OpenDriver gates remain unchanged.
 func OpenInMemory(ctx context.Context, manager *scratchpad.Manager, options editorcore.Options, open editorcore.InMemoryFactory) (*Embedded, error) {
-	return openWithFactory(ctx, manager, options, editorcore.ExperimentFactory(open))
+	return openWithFactory(ctx, manager, options, open)
 }
 
-func openWithFactory(ctx context.Context, manager *scratchpad.Manager, options editorcore.Options, open editorcore.ExperimentFactory) (*Embedded, error) {
+func openWithFactory(ctx context.Context, manager *scratchpad.Manager, options editorcore.Options, open func(context.Context, editorcore.Options, string) (editorcore.UI, error)) (*Embedded, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, failure("prepare", err)
 	}

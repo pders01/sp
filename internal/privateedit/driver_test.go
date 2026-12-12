@@ -123,7 +123,6 @@ var _ editorcore.UI = (*memoryUI)(nil)
 
 type spyProtectedDriver struct{ calls int }
 
-func (*spyProtectedDriver) ID() string { return "synthetic-spy" }
 func (d *spyProtectedDriver) OpenProtected(context.Context, editorcore.Options, string) (editorcore.UI, error) {
 	d.calls++
 	return nil, errors.New("must not run")
@@ -145,7 +144,7 @@ func TestProtectedDriverFailsBeforeManagerOrAdapterAccess(t *testing.T) {
 func TestMemoryVariantUsesSameEncryptedFinishAndSharedOwnership(t *testing.T) {
 	manager, root := privateManager(t)
 	var ui *memoryUI
-	e, err := OpenExperimentWithDriver(context.Background(), manager, editorcore.Options{DocumentID: fixtureDate}, func(_ context.Context, options editorcore.Options, text string) (editorcore.UI, error) {
+	e, err := OpenInMemory(context.Background(), manager, editorcore.Options{DocumentID: fixtureDate}, func(_ context.Context, options editorcore.Options, text string) (editorcore.UI, error) {
 		ui = newMemoryUI(options, text)
 		return ui, nil
 	})
@@ -184,7 +183,7 @@ func TestMemoryVariantUsesSameEncryptedFinishAndSharedOwnership(t *testing.T) {
 
 func TestMemoryVariantRetainsPinnedRecoveryAfterLock(t *testing.T) {
 	manager, root := privateManager(t)
-	e, err := OpenExperimentWithDriver(context.Background(), manager, editorcore.Options{DocumentID: fixtureDate}, func(_ context.Context, options editorcore.Options, text string) (editorcore.UI, error) {
+	e, err := OpenInMemory(context.Background(), manager, editorcore.Options{DocumentID: fixtureDate}, func(_ context.Context, options editorcore.Options, text string) (editorcore.UI, error) {
 		return newMemoryUI(options, text), nil
 	})
 	if err != nil {
@@ -218,7 +217,7 @@ func TestMemoryVariantRetainsPinnedRecoveryAfterLock(t *testing.T) {
 func TestGenericAdapterStartupErrorRetainsOwner(t *testing.T) {
 	manager, _ := privateManager(t)
 	var ui *memoryUI
-	e, err := OpenExperimentWithDriver(context.Background(), manager, editorcore.Options{DocumentID: fixtureDate}, func(_ context.Context, options editorcore.Options, text string) (editorcore.UI, error) {
+	e, err := OpenInMemory(context.Background(), manager, editorcore.Options{DocumentID: fixtureDate}, func(_ context.Context, options editorcore.Options, text string) (editorcore.UI, error) {
 		ui = newMemoryUI(options, text)
 		ui.state.LatestUnknown = true
 		ui.state.Fault = editorcore.ErrProtocol

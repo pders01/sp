@@ -169,7 +169,7 @@ func TestMemoryEditRealBundledLifecycle(t *testing.T) {
 			expected := "synthetic original"
 			d.run = func(ctx context.Context, o editorterminal.Options) (editorterminal.Report, error) {
 				called++
-				if o.Manager != m || o.DocumentID != memoryDate || o.InMemory == nil || o.Experiment != nil || o.Driver != nil || !o.ForwardEditorControls {
+				if o.Manager != m || o.DocumentID != memoryDate || o.InMemory == nil || o.Driver != nil || !o.ForwardEditorControls {
 					t.Fatal("application selected wrong factory or metadata")
 				}
 				e, err := privateedit.OpenInMemory(ctx, m, editorcore.Options{DocumentID: memoryDate, Width: 50, Height: 10}, o.InMemory)

@@ -15,7 +15,6 @@ type Options struct {
 // retained UI even on partial startup failure; never abandon a live owner.
 // No sandbox backend is currently approved; protected opens fail closed.
 type Driver interface {
-	ID() string
 	OpenProtected(context.Context, Options, string) (UI, error)
 }
 
@@ -23,7 +22,3 @@ type Driver interface {
 // NO OS enforcement and must never launch native editors or be a fallback from
 // OpenProtected. Application opt-in selects the concrete bundled implementation.
 type InMemoryFactory func(context.Context, Options, string) (UI, error)
-
-// ExperimentFactory is deliberately separate from Driver. It is only for
-// existing disposable synthetic evaluations; it conveys NO protection claim.
-type ExperimentFactory func(context.Context, Options, string) (UI, error)

@@ -1,11 +1,9 @@
 // Package privateedit provides editor-independent encrypted lifecycles. The
 // explicit OpenInMemory route supports a trusted capability-limited application
 // adapter, not a native protection claim. OpenDriver requires OS admission
-// before private preparation; with no approved backend it fails closed. The
-// separate OpenDocumentExperiment/OpenExperimentWithDriver entry points are for
-// disposable synthetic evaluation only, never a protected fallback. They require
-// an already-unlocked privacy-enabled manager. No editor-specific imports or
-// constructors are present in production; driver wiring belongs to adapters.
+// before private preparation; with no approved backend it fails closed.
+// Both paths require an already-unlocked privacy-enabled manager. The caller
+// selects the implementation; tests use the same in-memory admission path.
 // Content and the public recovery sealer are prepared against one validated
 // authenticated identity generation; concurrent relock/repinning (including ABA)
 // fails closed. Only selected private Content reaches the child, never keys or

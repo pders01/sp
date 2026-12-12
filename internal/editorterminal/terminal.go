@@ -29,9 +29,8 @@ type Options struct {
 	Manager               *scratchpad.Manager
 	DocumentID            string
 	Driver                editorcore.Driver
-	InMemory              editorcore.InMemoryFactory   // Only RunInMemory; no native or OS protection claim.
-	Experiment            editorcore.ExperimentFactory // Only RunExperiment; never a protected fallback.
-	ForwardEditorControls bool                         // Explicit modal-editor profile; Ctrl+Q/Z remain parent-owned shutdown.
+	InMemory              editorcore.InMemoryFactory // Only RunInMemory; no native or OS protection claim.
+	ForwardEditorControls bool                       // Explicit modal-editor profile; Ctrl+Q/Z remain parent-owned shutdown.
 }
 
 // Input contains PRIVATE event text. It is never a reconstructible claim of the
@@ -85,32 +84,21 @@ func Run(ctx context.Context, o Options) (Report, error) {
 	if err := editorsandbox.Require(ctx, editorsandbox.NoPersistence()); err != nil {
 		return Report{Outcome: privateedit.Result{Disposition: privateedit.Cancelled, Closed: true}}, safeError(err)
 	}
-	// Protected admission never considers the experimental factory.
-	o.Experiment = nil
+	// Protected admission never considers the in-memory factory.
 	o.InMemory = nil
-	return runWithFactory(ctx, o, nil)
-}
-
-// RunExperiment is solely for explicitly synthetic fixtures. It conveys no OS
-// enforcement claim and is never called by Run after a failed protected open.
-func RunExperiment(ctx context.Context, o Options) (Report, error) {
-	if o.Experiment == nil || o.InMemory != nil {
-		return Report{}, ErrRetained
-	}
 	return runWithFactory(ctx, o, nil)
 }
 
 // RunInMemory is explicit opt-in to a trusted in-process implementation. It is
 // never a protected fallback and cannot select an executable or public asset path.
 func RunInMemory(ctx context.Context, o Options) (Report, error) {
-	if o.InMemory == nil || o.Experiment != nil || o.Driver != nil {
+	if o.InMemory == nil || o.Driver != nil {
 		return Report{}, ErrRetained
 	}
 	return runWithFactory(ctx, o, nil)
 }
 
-// The private factory seam lets package tests drive real PTYs and Neovim while
-// injecting lifecycle failures, without adding fault flags to the demo or CLI.
+// A continuation supplies the retained owner instead of starting another UI.
 func runWithFactory(ctx context.Context, o Options, factory func(*model, int, int) (editor, error)) (result Report, resultErr error) {
 	if contextErr := ctx.Err(); contextErr != nil {
 		return Report{Outcome: privateedit.Result{Disposition: privateedit.Cancelled, Closed: true}}, safeError(contextErr)
@@ -149,12 +137,9 @@ func runWithFactory(ctx context.Context, o Options, factory func(*model, int, in
 		options := editorcore.Options{DocumentID: o.DocumentID, Width: w, Height: h}
 		var owner *privateedit.Embedded
 		var err error
-		switch {
-		case o.InMemory != nil:
+		if o.InMemory != nil {
 			owner, err = privateedit.OpenInMemory(context.Background(), o.Manager, options, o.InMemory)
-		case o.Experiment != nil:
-			owner, err = privateedit.OpenExperimentWithDriver(context.Background(), o.Manager, options, o.Experiment)
-		default:
+		} else {
 			owner, err = privateedit.OpenDriver(context.Background(), o.Manager, options, o.Driver)
 		}
 		if owner == nil {

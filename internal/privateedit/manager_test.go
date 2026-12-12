@@ -176,24 +176,25 @@ func TestFactoryOpenRequiresReviewedEnabledUnlockedStoreAndRetainsStartupOwner(t
 		t.Fatal("owned plain fixture failed")
 	}
 	called := false
-	open := func(_ context.Context, text string) (editorcore.Document, error) {
+	options := editorcore.Options{DocumentID: fixtureDate}
+	open := func(_ context.Context, opts editorcore.Options, text string) (editorcore.UI, error) {
 		called = true
-		mirror := snapshot(text)
-		mirror.DocumentID = fixtureDate
-		return &modelEditor{r: editorcore.Retention{Mirror: mirror, Closed: true}}, editorcore.ErrUnsupported
+		ui := newMemoryUI(opts, text)
+		ui.state.Closed = true
+		return ui, editorcore.ErrUnsupported
 	}
-	if w, openErr := OpenDocumentExperiment(context.Background(), plain, fixtureDate, open); w != nil || !errors.Is(openErr, scratchpad.ErrPrivacyPolicyChanged) || called {
+	if w, openErr := OpenInMemory(context.Background(), plain, options, open); w != nil || !errors.Is(openErr, scratchpad.ErrPrivacyPolicyChanged) || called {
 		t.Fatal("plaintext store reached generic editor startup")
 	}
 	manager, root := privateManager(t)
 	manager.Lock()
-	if w, openErr := OpenDocumentExperiment(context.Background(), manager, fixtureDate, open); w != nil || !errors.Is(openErr, scratchpad.ErrLocked) || called {
+	if w, openErr := OpenInMemory(context.Background(), manager, options, open); w != nil || !errors.Is(openErr, scratchpad.ErrLocked) || called {
 		t.Fatal("locked store reached generic editor startup")
 	}
 	if operationErr := manager.Unlock([]byte(fixtureSecret)); operationErr != nil {
 		t.Fatal("owned reauthentication failed")
 	}
-	w, err := OpenDocumentExperiment(context.Background(), manager, fixtureDate, open)
+	w, err := OpenInMemory(context.Background(), manager, options, open)
 	if w == nil || !called || !errors.Is(err, editorcore.ErrUnsupported) || !w.Retained().Editor.Closed || w.Retained().Baseline != "synthetic original\r\n" {
 		t.Fatal("generic startup error lost its owner/original input")
 	}
