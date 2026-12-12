@@ -37,6 +37,36 @@ func TestAppRoutesWindowSizeToBothViews(t *testing.T) {
 	}
 }
 
+func TestPrivateViewerResizeLaysOutNotebookOnce(t *testing.T) {
+	app := newTestApp(ModeNotebook)
+	defer app.Close()
+	checks := 0
+	app.SetPrivacy(PrivacyHooks{
+		IsUnlocked: func() bool {
+			checks++ // Each notebook layout resolves the privacy badge.
+			return false
+		},
+		Load: func(string) (PrivatePage, error) {
+			return PrivatePage{Locked: true, HasPrivate: true}, nil
+		},
+	})
+	resize := func(width int) {
+		t.Helper()
+		checks = 0
+		app.Update(tea.WindowSizeMsg{Width: width, Height: 30})
+		if checks != 1 || app.cal.width != width || app.nb.viewport.Width != width {
+			t.Fatalf("resize to %d: badge checks=%d, calendar=%d, viewport=%d", width, checks, app.cal.width, app.nb.viewport.Width)
+		}
+	}
+	resize(100)
+	app.Update(privacyKey("u"))
+	app.Update(tea.KeyMsg{Type: tea.KeyF1})
+	resize(70)
+	if app.privacy.keyHelp == nil || app.privacy.keyHelp.width != 70 {
+		t.Fatal("unlock help did not receive the new dimensions")
+	}
+}
+
 func TestAppCalendarEnterDrillsToNotebook(t *testing.T) {
 	app := newTestApp(ModeCalendar)
 	defer app.Close()

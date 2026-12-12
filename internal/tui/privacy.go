@@ -384,8 +384,8 @@ func (a *App) finishPrivateUnlock(err error) tea.Cmd {
 	return nil
 }
 
-// updatePrivacySession can also be called by the parent router before chooser
-// routing. Read-only help/review and the editor's find field own their keys.
+// App routes session events once, before chooser and editor shortcuts.
+// Read-only help/review and the editor's find field own their keys.
 func (a *App) updatePrivacySession(msg tea.Msg) (bool, tea.Cmd) {
 	p := a.privacy
 	if p == nil {
@@ -523,15 +523,25 @@ func (a *App) closePrivacy() error {
 	return err
 }
 
+func (p *privacyState) resize(width, height int) {
+	if p.editor != nil {
+		p.editor.resize(width, height)
+	}
+	if p.prompt != nil {
+		p.prompt.Width = max(1, width-lipgloss.Width(p.prompt.Prompt)-1)
+		p.prompt.SetCursor(p.prompt.Position())
+	}
+	if p.keyHelp != nil {
+		p.keyHelp.resize(width, height)
+	}
+}
+
 // updatePrivacy handles only privacy-specific keys and modal UI. Returning
 // handled=false delegates normal navigation to the existing router.
 func (a *App) updatePrivacy(msg tea.Msg) (handled bool, cmd tea.Cmd) {
 	p := a.privacy
 	if p == nil {
 		return false, nil
-	}
-	if sessionHandled, sessionCmd := a.updatePrivacySession(msg); sessionHandled {
-		return true, sessionCmd
 	}
 	if p.editor != nil {
 		e := p.editor
@@ -569,13 +579,6 @@ func (a *App) updatePrivacy(msg tea.Msg) (handled bool, cmd tea.Cmd) {
 		return true, cmd
 	}
 	if p.prompt != nil {
-		if size, ok := msg.(tea.WindowSizeMsg); ok {
-			p.prompt.Width = max(1, size.Width-lipgloss.Width(p.prompt.Prompt)-1)
-			p.prompt.SetCursor(p.prompt.Position())
-			if p.keyHelp != nil {
-				p.keyHelp.resize(size.Width, size.Height)
-			}
-		}
 		if p.keyHelp != nil {
 			if key, ok := msg.(tea.KeyMsg); ok && p.keyHelp.update(key) {
 				p.keyHelp = nil

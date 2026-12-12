@@ -146,6 +146,23 @@ func (a *App) Close() {
 	a.nb.Close()
 }
 
+// Resize both base views exactly once, including the inactive one. Each
+// base view owns its help/review layout; App owns the overlays below.
+func (a *App) resize(size tea.WindowSizeMsg) {
+	a.cal.Update(size)
+	a.nb.Update(size)
+	width, height := a.cal.width, a.cal.height
+	if a.dateJump != nil {
+		a.dateJump.resize(width, height)
+	}
+	if a.privacy != nil {
+		a.privacy.resize(width, height)
+	}
+	if c := a.templateChooser; c != nil && c.keyHelp != nil {
+		c.keyHelp.resize(width, height)
+	}
+}
+
 // Update routes the message to the active view, then inspects the
 // view's state machine for drill / pop / quit signals and reacts.
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -155,30 +172,18 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if handled, cmd := a.routeTerminalInput(msg); handled {
 		return a, cmd
 	}
-	if _, changed := msg.(themeChangedMsg); changed {
+	switch event := msg.(type) {
+	case themeChangedMsg:
 		return a.appearanceChanged()
+	case tea.WindowSizeMsg:
+		a.resize(event)
+		return a, nil
 	}
-	if a.dateJump != nil {
-		if size, ok := msg.(tea.WindowSizeMsg); ok {
-			a.cal.Update(size)
-			a.nb.Update(size)
-			a.dateJump.resize(size.Width, size.Height)
-			return a, nil
-		}
-		_, key := msg.(tea.KeyMsg)
-		_, paste := privatePasteText(msg)
-		if key || paste {
-			return a.updateDateJump(msg)
-		}
+	if _, key := msg.(tea.KeyMsg); key && a.dateJump != nil {
+		return a.updateDateJump(msg)
 	}
-	if a.privacy != nil {
-		if size, ok := msg.(tea.WindowSizeMsg); ok {
-			a.cal.Update(size)
-			a.nb.Update(size)
-		}
-		if handled, cmd := a.updatePrivacySession(msg); handled {
-			return a, cmd
-		}
+	if handled, cmd := a.updatePrivacySession(msg); handled {
+		return a, cmd
 	}
 	if key, ok := msg.(tea.KeyMsg); ok && key.Type == tea.KeyCtrlT && a.privacy != nil && a.privacy.editor != nil {
 		e := a.privacy.editor
@@ -190,20 +195,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Shared updates are a read-only secondary context, not an editing route.
 	// Give it keys before unlock/edit/template/date shortcuts can see them.
 	if a.mode == ModeNotebook && a.nb.sharedActive() {
-		if size, ok := msg.(tea.WindowSizeMsg); ok {
-			a.cal.Update(size)
-			a.nb.Update(size)
-			return a, nil
-		}
 		if key, ok := msg.(tea.KeyMsg); ok {
 			if key.Type == tea.KeyCtrlT && a.nb.keyHelp == nil && a.nb.shared.help == nil {
 				a.cycleAppearance()
 				return a, nil
 			}
 			return a.updateNotebook(msg)
-		}
-		if _, paste := privatePasteText(msg); paste {
-			return a, nil
 		}
 	}
 	// Read-only help must own its keys before privacy shortcuts or the
@@ -218,10 +215,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	if a.privacy != nil && a.templateChooser == nil {
-		if size, ok := msg.(tea.WindowSizeMsg); ok {
-			a.cal.Update(size)
-			a.nb.Update(size)
-		}
 		if handled, cmd := a.updatePrivacy(msg); handled {
 			return a, cmd
 		}
@@ -230,14 +223,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a.finishTemplateApply(applied)
 	}
 	if a.templateChooser != nil {
-		if ws, ok := msg.(tea.WindowSizeMsg); ok {
-			a.cal.Update(ws)
-			a.nb.Update(ws)
-			if a.templateChooser.keyHelp != nil {
-				a.templateChooser.keyHelp.resize(a.cal.width, a.cal.height)
-			}
-			return a, nil
-		}
 		return a.updateTemplateChooser(msg)
 	}
 	if key, ok := msg.(tea.KeyMsg); ok && key.Type == tea.KeyCtrlT {
@@ -254,16 +239,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if key, ok := msg.(tea.KeyMsg); ok && key.String() == "a" && a.openTemplateChooser() {
 		return a, nil
-	}
-
-	if a.mode == ModeNotebook || a.mode == ModeCalendar {
-		// Always forward window-size to both views so the inactive one
-		// is rendered correctly the moment we swap.
-		if ws, ok := msg.(tea.WindowSizeMsg); ok {
-			a.cal.Update(ws)
-			a.nb.Update(ws)
-			return a, nil
-		}
 	}
 
 	switch a.mode {

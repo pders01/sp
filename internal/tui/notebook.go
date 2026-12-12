@@ -139,8 +139,7 @@ func (n *Notebook) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		n.width, n.height = max(0, msg.Width), max(0, msg.Height)
-		n.updateViewportContent()
-		n.layoutViewport()
+		n.updateViewportContent() // setReadingContent lays out and clamps the viewport.
 		if n.keyHelp != nil {
 			n.keyHelp.resize(n.width, n.height)
 		}
