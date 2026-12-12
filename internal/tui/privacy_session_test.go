@@ -235,7 +235,7 @@ func TestPrivacySessionRelockSealsDraftAndClearsProjections(t *testing.T) {
 	if !sealed || f.unlocked.Load() || f.app.privacy.editor != nil || len(f.app.appliedTemplates) != 0 {
 		t.Fatal("successful relock did not seal and discard private references")
 	}
-	if f.app.nb.privatePage == nil || !f.app.nb.privatePage.Locked || f.app.nb.privatePage.Private != "" || len(f.app.nb.privatePage.Applied) != 0 {
+	if f.app.nb.document != (readerDocument{}) || f.app.nb.viewportReady {
 		t.Fatal("relock retained a decrypted page or metadata")
 	}
 	if strings.Contains(f.app.View(), "PRIVATE") || f.app.privacy.keyHelp != nil || f.app.templateChooser != nil {
@@ -288,7 +288,7 @@ func TestPrivacySessionCloseFailureRetainsDraftButLocksKeys(t *testing.T) {
 	if !errors.Is(err, cause) || f.unlocked.Load() || f.app.privacy.editor != e || e.input.Value() != "PRIVATE DRAFT" {
 		t.Fatal("shutdown lost the recovery error/draft or retained unlocked keys")
 	}
-	if f.app.nb.privatePage.Private != "" || len(f.app.appliedTemplates) != 0 || strings.Contains(f.app.View(), "PRIVATE DRAFT") {
+	if f.app.nb.document != (readerDocument{}) || len(f.app.appliedTemplates) != 0 || strings.Contains(f.app.View(), "PRIVATE DRAFT") {
 		t.Fatal("shutdown retained/rendered decrypted reading projections")
 	}
 	// Restore synthetic encrypted recovery for fixture cleanup.

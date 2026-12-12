@@ -102,14 +102,14 @@ func TestRelockingSharedViewClearsHiddenPrivateRendering(t *testing.T) {
 	app.Update(privacyKey("c"))
 	app.Update(privacyKey("h"))
 	app.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
-	if unlocked || strings.Contains(app.nb.viewport.View(), "PRIVATE_CANARY") || strings.Contains(app.View(), "PRIVATE_CANARY") || app.nb.privatePage.Private != "" {
+	if unlocked || strings.Contains(app.nb.viewport.View(), "PRIVATE_CANARY") || strings.Contains(app.View(), "PRIVATE_CANARY") || app.nb.document != (readerDocument{}) {
 		t.Fatal("relock left decrypted projections behind the shared pane")
 	}
 	if loads != 1 || !app.nb.sharedActive() || app.nb.shared.date != "2024-01-14" || app.nb.positions[initialDate] != 19 {
 		t.Fatal("shared navigation/relock loaded a personal note or lost its offset")
 	}
 	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	if loads != 2 || app.nb.privateDate != "2024-01-14" || !app.nb.privatePage.Locked {
+	if loads != 2 || app.nb.viewportDate != "2024-01-14" || app.nb.document != (readerDocument{}) || !strings.Contains(app.View(), "Note locked") {
 		t.Fatal("explicit return did not refresh the selected locked personal day")
 	}
 }

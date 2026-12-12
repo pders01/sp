@@ -140,7 +140,7 @@ func TestNotebookSharedAppRelockDropsHiddenPrivateProjection(t *testing.T) {
 	}
 	assertIndexExcludes(t, app, "DECRYPTEDCANARY")
 	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	if loads != 2 || app.nb.positions[date] != 19 || !app.nb.privatePage.Locked {
+	if loads != 2 || app.nb.positions[date] != 19 || app.nb.document != (readerDocument{}) || !strings.Contains(app.View(), "Note locked") {
 		t.Fatal("explicit return did not refresh the locked personal note or lost its position")
 	}
 	unlocked = true // Synthetic session transition; no real secret or storage.

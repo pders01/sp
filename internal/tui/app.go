@@ -291,6 +291,9 @@ func (a *App) updateNotebook(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.cal.SetCursor(date)
 		}
 		a.nb.ClearState()
+		if a.privacy != nil {
+			a.nb.dropDocument()
+		}
 		if a.canPop {
 			a.mode = ModeCalendar
 			return a, nil

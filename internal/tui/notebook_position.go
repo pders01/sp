@@ -9,12 +9,8 @@ func (n *Notebook) captureReadingPosition() {
 	}
 }
 
-func (n *Notebook) setReadingContent(content string) {
+func (n *Notebook) setReadingContent(content string, ready bool) {
 	date := n.GetCurrentPage()
-	ready := date != "" && n.days.Day(date).PersonalError == ""
-	if n.privacyEnabled {
-		ready = ready && n.privatePage != nil && n.privateDate == date && n.privatePage.LoadError == "" && !n.privatePage.Locked
-	}
 	n.viewport.SetContent(content)
 	n.layoutViewport()
 	n.viewport.SetYOffset(n.positions[date])

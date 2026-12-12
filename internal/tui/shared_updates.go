@@ -37,7 +37,11 @@ func (n *Notebook) openShared() {
 	}
 	n.captureReadingPosition()
 	n.shared = &sharedUpdates{date: n.GetCurrentPage(), viewport: viewport.New(1, 1)}
-	n.refreshShared()
+	if n.privacyEnabled {
+		n.dropDocument()
+	} else {
+		n.refreshShared()
+	}
 }
 
 func (n *Notebook) closeShared() {

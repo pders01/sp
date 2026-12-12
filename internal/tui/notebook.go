@@ -30,6 +30,13 @@ type editDoneMsg struct {
 	unconfirmed bool // Retry must confirm a published replacement, even unchanged.
 }
 
+// readerDocument is the active decrypted document or its load failure.
+// The zero value means no personal document is open. Presence, shared text,
+// template history and scroll positions have separate owners.
+type readerDocument struct {
+	date, text, loadError string
+}
+
 // Notebook represents the notebook view
 type Notebook struct {
 	pages              []string
@@ -57,8 +64,7 @@ type Notebook struct {
 	privacyEnabled     bool
 	privacyState       func() string
 	canRelock          bool
-	privatePage        *PrivatePage
-	privateDate        string
+	document           readerDocument
 	inspectShared      func(string) (PublicPage, error)
 	shared             *sharedUpdates
 	sharedPositions    map[string]int // Read-only shared offsets; never private text.
@@ -418,22 +424,29 @@ func (n *Notebook) updateViewportContent() {
 	// Always replace the private viewport, even while the shared pane is open:
 	// relocking must drop its hidden decrypted display projection too.
 	defer n.refreshShared()
-	if len(n.pages) == 0 {
-		n.setReadingContent("")
+	date := n.GetCurrentPage()
+	if date == "" {
+		n.setReadingContent("", false)
 		return
 	}
-	date := n.GetCurrentPage()
 	day := n.days.Day(date)
 	page := PrivatePage{HasPrivate: day.HasPrivate, LoadError: day.PersonalError}
-	if n.privacyEnabled {
-		page.Locked = true
-		if n.privatePage != nil && n.privateDate == date {
-			page = *n.privatePage
-		}
-	} else {
+	switch {
+	case !n.privacyEnabled:
 		page.Private = n.days.Plaintext(date)
+	case n.document.date == date:
+		page.Private, page.LoadError = n.document.text, n.document.loadError
+	default:
+		page.Locked = true
 	}
-	n.setReadingContent(n.renderPrivateAreas(page))
+	n.setReadingContent(n.renderPrivateAreas(page), !page.Locked && page.LoadError == "")
+}
+
+// dropDocument removes both the reader's source and its rendered projection.
+// Keep the numeric reading position for the next successful personal load.
+func (n *Notebook) dropDocument() {
+	n.document = readerDocument{}
+	n.updateViewportContent()
 }
 
 // SetPageContent inserts or refreshes a persisted page without changing focus.
@@ -470,6 +483,9 @@ func (n *Notebook) GetSelectedDate() string {
 func (n *Notebook) SetCurrentDate(date string) {
 	for i, p := range n.pages {
 		if p == date {
+			if n.document.date != date {
+				n.document = readerDocument{}
+			}
 			n.current = i
 			n.updateViewportContent()
 			return

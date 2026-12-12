@@ -163,12 +163,13 @@ func TestSharedPrivacyRelockClearsHiddenViewportAndKeepsPositions(t *testing.T) 
 	n.privacyEnabled = true
 	n.days.Protect()
 	n.seedShared(date, "SHARED_ONLY")
-	n.privateDate = date
-	n.privatePage = &PrivatePage{Private: strings.Repeat("PRIVATE_DECRYPTED\n\n", 100), Shared: "SHARED_ONLY", HasPrivate: true}
+	n.document = readerDocument{date: date, text: strings.Repeat("PRIVATE_DECRYPTED\n\n", 100)}
 	n.updateViewportContent()
 	n.viewport.SetYOffset(23)
 	n.Update(privacyKey("c"))
-	n.privatePage = &PrivatePage{Locked: true, Shared: "SHARED_ONLY", HasPrivate: true}
+	if n.document != (readerDocument{}) {
+		t.Fatal("shared pane retained the private document")
+	}
 	n.updateViewportContent()
 	if !n.sharedActive() || strings.Contains(n.viewport.View(), "PRIVATE_DECRYPTED") || n.viewportReady || n.positions[date] != 23 {
 		t.Fatal("relock retained hidden plaintext or lost the private numeric position")
@@ -181,7 +182,7 @@ func TestSharedPrivacyRelockClearsHiddenViewportAndKeepsPositions(t *testing.T) 
 	if n.positions[date] != 23 {
 		t.Fatal("locked placeholder overwrote remembered private offset")
 	}
-	n.privatePage = &PrivatePage{Private: strings.Repeat("PRIVATE_DECRYPTED\n\n", 100), HasPrivate: true}
+	n.document = readerDocument{date: date, text: strings.Repeat("PRIVATE_DECRYPTED\n\n", 100)}
 	n.updateViewportContent()
 	if n.viewport.YOffset != 23 {
 		t.Fatal("unlock did not restore original private reading position")

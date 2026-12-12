@@ -117,8 +117,7 @@ func (a *App) refreshPublicPage(date string) {
 func (a *App) privateLoadFailed(date string, err error) {
 	a.days.PersonalFailure(date)
 	if a.nb.GetCurrentPage() == date {
-		a.nb.privatePage = &PrivatePage{LoadError: err.Error()}
-		a.nb.privateDate = date
+		a.nb.document = readerDocument{date: date, loadError: err.Error()}
 		a.nb.updateViewportContent()
 	}
 	a.setPrivacyStatus(fmt.Sprintf("load: %v", err))
@@ -151,13 +150,11 @@ func (a *App) showPrivatePage(date string, page PrivatePage) {
 	if page.HasPrivate {
 		a.days.Published(date)
 	}
-	page.Shared = ""
-	if page.Locked {
-		page.Private, page.Applied = "", nil
-	} else {
+	a.nb.document = readerDocument{}
+	if !page.Locked {
+		a.nb.document = readerDocument{date: date, text: page.Private, loadError: page.LoadError}
 		a.setPrivateApplied(date, page.Applied)
 	}
-	a.nb.privatePage, a.nb.privateDate = &page, date
 	a.nb.updateViewportContent()
 }
 
@@ -455,11 +452,7 @@ func (a *App) clearPrivateProjections(discardEditor bool) {
 	a.templateChooser = nil
 	a.cal.keyHelp, a.cal.review = nil, nil
 	a.nb.keyHelp, a.nb.review = nil, nil
-	date := a.nb.GetCurrentPage()
-	day := a.days.Day(date)
-	a.nb.privatePage = &PrivatePage{Locked: true, HasPrivate: day.HasPrivate, LoadError: day.PersonalError}
-	a.nb.privateDate = date
-	a.nb.updateViewportContent()
+	a.nb.dropDocument()
 }
 
 func (a *App) lockPrivacy() tea.Cmd {
