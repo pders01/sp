@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,8 +18,8 @@ import (
 )
 
 // Measure individual operations, not wall-clock process startup. All cases use
-// disposable stores. Setup, encryption, key derivation and initial layout are
-// outside the timed loops; the OS file cache is not flushed.
+// disposable stores. Fixture setup, encryption and key derivation are outside
+// the timed loops; only ViewerStartup includes layout. OS caches are not flushed.
 func BenchmarkArchive(b *testing.B) {
 	for _, locked := range []bool{false, true} {
 		mode := "plaintext"
@@ -48,6 +49,14 @@ func BenchmarkArchive(b *testing.B) {
 						}
 					}
 				})
+				for _, start := range []struct {
+					name string
+					mode tui.AppMode
+				}{{"Calendar", tui.ModeCalendar}, {"Notebook", tui.ModeNotebook}} {
+					b.Run("ViewerStartup/"+start.name, func(b *testing.B) {
+						benchmarkViewerStartup(b, mgr, start.mode)
+					})
+				}
 				b.Run("CalendarStep", func(b *testing.B) {
 					cfg := config.Default()
 					cfg.UI.Theme = tui.ThemePrefDark
@@ -79,6 +88,37 @@ func BenchmarkArchive(b *testing.B) {
 					}
 				})
 			})
+		}
+	}
+}
+
+// Measure the CLI's archive checks, session assembly, first frame and cleanup.
+// Exclude config/flag parsing, the OS theme watcher, raw mode and terminal I/O.
+func benchmarkViewerStartup(b *testing.B, mgr *scratchpad.Manager, mode tui.AppMode) {
+	cfg := config.Default()
+	cfg.UI.Theme = tui.ThemePrefDark
+	firstFrame := func(view *tui.App) error {
+		view.Update(tea.WindowSizeMsg{Width: 100, Height: 32})
+		if view.Mode() != mode || view.View() == "" {
+			b.Fatal("missing viewer frame")
+		}
+		return nil
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		// The root command checks policy and reports incomplete migration
+		// before starting the viewer. Include that work, not just LoadArchive.
+		private, err := mgr.PrivacyEnabled()
+		if err != nil {
+			b.Fatal(err)
+		}
+		if private {
+			if _, err = mgr.PrivacyStatus(); err != nil {
+				b.Fatal(err)
+			}
+		}
+		if err = app.RunViewer(mgr, cfg, app.ViewerOptions{Mode: mode}, io.Discard, firstFrame); err != nil {
+			b.Fatal(err)
 		}
 	}
 }
