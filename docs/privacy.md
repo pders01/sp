@@ -1,8 +1,9 @@
-# Opt-in privacy (v0.22.0)
+# Opt-in privacy
 
-This guide describes privacy as implemented for v0.22.0. Older installed builds
+This guide describes the current source, including features added after
+v0.22.0. Older installed builds
 may not support these commands or storage guarantees; check `sp --version` and
-your build's command help before use. A versioned guide is not a claim of a
+your build's command help before use. This guide is not a claim of a
 completed security audit or verification of downloaded release artifacts. Read the
 [latest validation results and remaining gaps](privacy-validation.md) alongside the
 [verification procedure](privacy-testing.md). The live model-driven trial was
@@ -199,7 +200,13 @@ operations and explicitly reviewed public text, not transcripts or private reads
   become shortcuts. These interactive flows currently fail closed on Windows
   pending a safe console adapter; no unsafe decoder fallback is used.
   Follow your build's displayed key help if bindings differ.
-- Privacy mode uses a lossless built-in in-memory editor, with horizontal
+- The notebook and calendar always use the built-in private writer. For
+  standalone encrypted editing, `sp edit --editor=vim [YYYY-MM-DD]` or
+  `editor.private = "vim"` opts into the [bundled Vim engine](embedded-vim-integration.md).
+  Its 1 MiB note limit and save and recovery controls differ from those of
+  the built-in writer. It runs in process without launching a native editor.
+  An unsupported note is rejected, not truncated or sent to an external tool.
+- The built-in in-memory writer supports lossless editing, with horizontal
   scrolling rather than soft wrapping. Editing opens at the start, with visible
   line/column and off-screen-column indicators. Ctrl+Z/Y provides bounded in-memory
   undo/redo (256 edits/16 MiB); Page Up/Down, Ctrl+Left/Right, Ctrl+Home/End and
@@ -225,10 +232,8 @@ operations and explicitly reviewed public text, not transcripts or private reads
   private editing/recovery honors the configured theme too. Physical Ctrl+T
   cycles appearance except when help/find owns the keys; pasted/literal input
   retains its existing meaning.
-  The initial version does not enable external editing for private content.
-  Neovim/external-private-editor integration remains unresolved, with no
-  plaintext fallback. The plaintext legacy workflow still uses its normal
-  external editor.
+  Native external editing is unavailable for private content. Plaintext
+  editing still uses the configured external editor.
 - TUI unlocking shows busy progress without blocking resize/cancel. Cancellation
   waits for owned cryptographic work to finish and then locks; stale completions
   cannot reopen private content. Migration/reversal print bounded stage/count
@@ -244,13 +249,11 @@ operations and explicitly reviewed public text, not transcripts or private reads
   plain-text projection. Pathological entity-marker exhaustion displays literal
   Markdown rather than using an ambiguous or expanding placeholder.
 - The notebook date strip is ascending: Left/h selects an earlier saved date,
-  Right/l a later one. The current branch refreshes shared updates when a date
+  Right/l a later one. The viewer refreshes shared updates when a date
   is selected and when `c` opens the notebook's shared reader. Use `c` even if
   there was no shared-update hint when you opened the day. This checks only
   public data. Today-first startup and session-only per-date reading offsets
-  remain intact. Other key, storage, save/recovery, and cryptographic
-  contracts are unchanged by the redesign; chronology and `c` are the approved
-  navigation changes.
+  remain intact.
 - Calendar and notebook startup inspect every date file for policy and
   migration problems while building previews. A protected scan warns about
   remaining plaintext before opening the viewer, but does not show that
@@ -266,8 +269,9 @@ operations and explicitly reviewed public text, not transcripts or private reads
   or a guarantee of secure memory erasure. Use Ctrl+L to lock the session.
 
 Use the explicit reversal above rather than deleting `privacy.json` to disable
-privacy. Passphrase-change/rotation and MCP access remain deferred; this design
-does not claim an implemented MCP security boundary.
+privacy. Changing the passphrase does not rotate the data key. The separate
+[experimental MCP adapter](shared-mcp-design.md) exposes only granted shared
+operations. It does not provide private-note access or an OS sandbox.
 
 ## Storage and cryptography
 

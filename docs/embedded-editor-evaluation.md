@@ -5,8 +5,9 @@
 Canonical Go runtime/tests moved to `internal/embeddedvim`; public program and
 license assets are linked with go:embed. Root depends on pinned wazero v1.9.0,
 not fastschema/qjs.New or a Node runtime. `sp edit --editor=vim [YYYY-MM-DD]` is
-an explicit experimental encrypted-private-note entry point. Existing bare-SP,
-notebook/calendar defaults and native protected gates remain unchanged.
+an explicit experimental encrypted-private-note entry point. The same engine
+is available to bare `sp` via `editor.private = "vim"`. The notebook and
+calendar retain the built-in writer. Native protected admission is unavailable.
 
 It uses the same prepared generation/CAS/checkpoint/recovery workflow via an
 explicit in-memory factory (not an experiment/native fallback). Command tests

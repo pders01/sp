@@ -8,13 +8,14 @@ approval. The current editor is the explicitly opted-in
 [embedded Vim integration](embedded-vim-integration.md); common lifecycle code and
 fail-closed native admission remain in place. No native backend is implemented.
 
-For the next decision and limited implementation scope, use the
-[bounded integration plan](nvim-integration-plan.md). This document retains the
-technical evidence and broader backlog. The user has selected the stronger
-OS-enforced write boundary and requested reusable platform/editor abstractions;
-the previously proposed trusted-editor fallback is not approved.
+See [current editor ownership](architecture.md#editor-boundaries) for the
+maintained interfaces. The [native integration plan](nvim-integration-plan.md)
+is also archived. The rest of this record describes an earlier checkout,
+including synthetic APIs that have since been removed.
 
-**Current architecture:** `editorcore` defines common contracts;
+## Historical implementation and evidence
+
+**Prototype architecture:** `editorcore` defines common contracts;
 `privateedit`/`editorterminal` own generic encrypted and terminal lifecycles;
 `nvimui.Driver` is the Neovim variant. `editorsandbox` currently implements only
 the required no-persistence policy and unavailable/fail-closed admission gate.

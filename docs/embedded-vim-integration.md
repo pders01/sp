@@ -13,6 +13,9 @@ passphrase prompt; no passphrase flags, environment or redirected input. There
 is no external-editor fallback. Date/editor/foreground-terminal/public-asset
 admission precedes normal-store preparation. Installed program code comes only
 from linked public artifacts, never CWD paths, Node or `$EDITOR`.
+`CheckBundledAssets` checks those artifacts before unlock. `OpenBundledUI`
+validates the linked bytes it actually uses. The general evaluation helper
+for synthetic fault tests is compiled only in Go test builds.
 
 `editor.private = "vim"` in `~/.sp/config.toml` makes the bundled engine the
 default for bare `sp` and `sp edit`; an explicit `--editor` flag still wins.
@@ -36,7 +39,7 @@ content is not handed to the guest or overwritten by editor saves.
 Guest faults, rejected saves and ambiguous durability stay in the same terminal
 recovery UI. If the terminal program itself exits with an owner/uncertain input,
 the command retains both, keeps the manager unlocked and asks for Enter to
-reopen recovery controls for the SAME owner—never a new loaded edit. Keys are
+reopen recovery controls for the same owner, never a new loaded edit. Keys are
 quarantined for recovery only. Neither manual R retry/resolve, a later input
 receipt, nor a late frozen action may clear or replay them: the receipt may belong
 to a subsequent recovery request rather than those events. K then a fresh physical
@@ -75,8 +78,8 @@ The note limit is 1 MiB (larger notes reject without truncation/fallback). A
 synchronously rejected oversized paste leaves a healthy editor usable with a
 visible rejection notice. Only that operation's captured, known zero-acceptance
 receipt qualifies; generic errors, partial/unknown input and later receipts do
-not grant release. The
-engine is capability-limited QuickJS/Wasm, not an OS-enforced native sandbox.
+not grant release. The engine is capability-limited QuickJS/Wasm, not an
+OS-enforced native sandbox.
 Paging, dumps, display capture, the trusted interpreter/Go host and aggregate
 resource budgets remain limitations. Native `editorsandbox.Require` and
 `Driver.OpenProtected` gates stay fail-closed. Compatibility differences, including
