@@ -11,17 +11,15 @@
 // SP's decoder, without plaintext/configuration/Windows-input fallbacks. Callers
 // must keep the supplied descriptors stable. Admission is not ongoing exclusive
 // terminal ownership: foreground-loss races, blocked output and job control
-// remain unresolved. Prior native terminal acceptance is user-reported (14
-// synthetic cases before this extraction), not a fresh independent rerun,
-// platform expansion or audit.
+// remain unresolved.
 //
 // Ctrl+Z and catchable SIGTSTP/SIGHUP request encrypted cancellation/relock, NOT
 // actual job suspension or later resume. An owned backend operation must settle
 // first; failure retains the owner/key. SIGSTOP/SIGKILL and host failure cannot
 // be made safe by signal handlers. No complete suspend/resume guarantee exists.
 //
-// Only input-ordered F2/F3 snapshots authorize normal lifecycle handoff. Queued
-// byte receipts are not processed-input or save fences. Physical confirmation
+// Only input-ordered save, finish and cancel actions authorize a normal
+// handoff. Queued byte receipts are not save fences. Physical confirmation
 // is separate from literal pasted text. One bounded overflow event stays at the
 // FIFO tail; further intake is visibly rejected while paused. This is not full
 // input, paste, highlight, selection or terminal-width parity.

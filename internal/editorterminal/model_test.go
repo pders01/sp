@@ -82,6 +82,9 @@ func (e *fakeEditor) Resume(context.Context) error {
 	e.r.Editor.Mirror.Frozen = false
 	return nil
 }
+func (e *fakeEditor) Checkpoint(context.Context) (privateedit.Result, error) {
+	return e.Retained().Result, editorcore.ErrUnsupported
+}
 func (e *fakeEditor) Finish(context.Context) (privateedit.Result, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()

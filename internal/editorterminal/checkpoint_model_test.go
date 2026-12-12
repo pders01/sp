@@ -202,8 +202,20 @@ func TestCheckpointModelConflictPreservesEarlierPublicationTruth(t *testing.T) {
 	}
 }
 
-func TestCheckpointOptionalInterfaceNeverFallsBackToFinish(t *testing.T) {
-	m := fixtureModel() // Common fake intentionally has no Checkpoint method.
+func TestCheckpointHintLifetimeDoesNotDependOnCaption(t *testing.T) {
+	m, e := checkpointModel()
+	m.forwardEditorControls = false
+	e.r.Editor.Mirror.Frozen = true
+	runJob(t, m, apply(m, actionMsg{epoch: m.epoch, kind: "save"}))
+	m.status = "A differently worded checkpoint notice."
+	runJob(t, m, apply(m, physical('n')))
+	if m.status != "" || len(e.typed) != 1 || len(e.saves) != 1 {
+		t.Fatal("the checkpoint caption changed the input transition")
+	}
+}
+
+func TestUnsupportedCheckpointNeverFallsBackToFinish(t *testing.T) {
+	m := fixtureModel()
 	e := m.editor.(*fakeEditor)
 	e.r.Editor.Mirror.Frozen = true
 	runJob(t, m, apply(m, actionMsg{epoch: m.epoch, kind: "save"}))

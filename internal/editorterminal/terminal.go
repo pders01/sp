@@ -78,8 +78,8 @@ func (o *outputOwner) Fd() uintptr { return o.file.Fd() }
 
 // Run returns an owner even on failure. Caller MUST retain it if not closed;
 // neither a terminal failure nor context cancellation authorizes dropping a
-// reachable draft. Store calls are never detached. Blocked-output/hard-reap and
-// full terminal/command policy assurance are not established by this prototype.
+// reachable draft. Store calls are never detached. A blocked terminal write
+// can still delay shutdown.
 func Run(ctx context.Context, o Options) (Report, error) {
 	if err := editorsandbox.Require(ctx, editorsandbox.NoPersistence()); err != nil {
 		return Report{Outcome: privateedit.Result{Disposition: privateedit.Cancelled, Closed: true}}, safeError(err)

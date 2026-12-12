@@ -30,15 +30,11 @@ type editor interface {
 	WaitAction(context.Context) (editorcore.Action, error)
 	Resolve(context.Context) error
 	Resume(context.Context) error
+	// Unsupported checkpoints must fail, never substitute a finishing save.
+	Checkpoint(context.Context) (privateedit.Result, error)
 	Finish(context.Context) (privateedit.Result, error)
 	Cancel(context.Context, bool) (privateedit.Result, error)
 	RecoverKnown(context.Context, bool) (privateedit.Result, error)
-}
-
-// checkpointEditor is optional so existing editors and lifecycle fakes need not
-// implement save-without-close. A save action never falls back to Finish.
-type checkpointEditor interface {
-	Checkpoint(context.Context) (privateedit.Result, error)
 }
 
 type jobMsg struct {
@@ -384,7 +380,7 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 			event.Key, ok = "Ctrl"+string(rune('A'+k.Type-tea.KeyCtrlA)), true
 		}
 		if !ok {
-			m.status = "Unsupported key ignored by this prototype."
+			m.status = "Unsupported key ignored."
 			return nil
 		}
 	}
@@ -519,11 +515,7 @@ func (m *model) start(kind string, event Input) tea.Cmd {
 		case "resize":
 			r.err = e.Resize(ctx, w, h)
 		case "save":
-			if checkpoint, ok := e.(checkpointEditor); ok {
-				r.outcome, r.err = checkpoint.Checkpoint(ctx)
-			} else {
-				r.err = editorcore.ErrUnsupported
-			}
+			r.outcome, r.err = e.Checkpoint(ctx)
 		case "finish":
 			r.outcome, r.err = e.Finish(ctx)
 		case "cancel":
@@ -640,7 +632,7 @@ func (m *model) finished(r jobMsg) tea.Cmd {
 		}
 		return nil
 	}
-	if (m.forwardEditorControls || m.status == "Saved encrypted.") && r.kind == "input" && m.phase == "editing" && !m.inputPaused {
+	if r.kind == "input" && m.phase == "editing" && !m.inputPaused {
 		// Acknowledged new input dismisses a transient hint, not a fault or
 		// unsettled-input warning. Ordinary keystrokes need no busy footer.
 		m.status = ""
