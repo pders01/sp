@@ -23,12 +23,12 @@ func TestViewerHelpOwnsKeysBeforePrivacyAndTemplateShortcuts(t *testing.T) {
 				return TemplateApplyResult{}, nil
 			})
 		beforeLoads := loads
-		beforeDate := app.privateDate()
+		beforeDate := app.selectedDate()
 		app.Update(privacyKey("?"))
 		for _, key := range []tea.KeyMsg{privacyKey("u"), privacyKey("a"), privacyKey("e"), privacyKey("d"), rawPhysical(tea.KeyEnter), rawPhysical(tea.KeyDown)} {
 			app.Update(key)
 		}
-		if app.privateDate() != beforeDate || loads != beforeLoads || unlocks != 0 || applies != 0 || app.privacy.prompt != nil || app.privacy.editor != nil || app.templateChooser != nil {
+		if app.selectedDate() != beforeDate || loads != beforeLoads || unlocks != 0 || applies != 0 || app.privacy.prompt != nil || app.privacy.editor != nil || app.templateChooser != nil {
 			t.Fatal("help forwarded an action to the underlying view")
 		}
 		if !strings.Contains(app.View(), "/ Help") {

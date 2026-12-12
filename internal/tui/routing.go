@@ -131,25 +131,53 @@ func (a *App) updateBase(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return a.updateCalendar(msg)
 }
 
+func (a *App) selectedDate() string {
+	if a.mode == ModeCalendar {
+		return a.cal.CursorDate()
+	}
+	return a.nb.GetCurrentPage()
+}
+
 func (a *App) viewerShortcut(key tea.KeyMsg) (bool, tea.Cmd) {
-	if a.privacy != nil {
-		if handled, cmd := a.privateShortcut(key); handled {
-			return true, cmd
-		}
+	p := a.privacy
+	if key.Type == tea.KeyEnter && p != nil && a.mode == ModeNotebook {
+		return true, a.startPrivateEdit(a.nb.editDate())
 	}
 	if key.Type != tea.KeyRunes || key.Alt || len(key.Runes) != 1 {
 		return false, nil
 	}
 	switch key.Runes[0] {
 	case 'd':
-		current := a.privateDate()
+		current := a.selectedDate()
 		if current == "" {
 			current = a.nb.today
 		}
 		a.dateJump = newDateJumpPrompt(current, a.cal.width, a.cal.height)
 		return true, nil
+	case 'u':
+		if p != nil {
+			return true, a.startUnlock()
+		}
+	case 'e', 'i':
+		if p != nil && a.mode == ModeNotebook {
+			return true, a.startPrivateEdit(a.nb.editDate())
+		}
+		if p != nil && a.cal.view == ViewMonth {
+			return true, a.startPrivateEdit(a.cal.CursorDate())
+		}
 	case 'a':
-		return a.openTemplateChooser(), nil
+		date := a.selectedDate()
+		if date == "" {
+			return true, nil
+		}
+		if p == nil {
+			return a.openTemplateChooser(date), nil
+		}
+		if p.hooks.IsUnlocked == nil || !p.hooks.IsUnlocked() {
+			return true, a.unlockFor(unlockIntent{action: unlockForTemplates, date: date})
+		}
+		a.openPrivateTemplates(date)
+		return true, nil
 	}
 	return false, nil
 }

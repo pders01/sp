@@ -193,7 +193,7 @@ func TestTerminalReaderViewerContextsOwnPaste(t *testing.T) {
 					t.Error("paste invoked template")
 					return TemplateApplyResult{}, nil
 				})
-				if !a.openTemplateChooser() || a.templateChooser == nil {
+				if !a.openTemplateChooser(a.selectedDate()) || a.templateChooser == nil {
 					t.Fatal("synthetic template chooser did not open")
 				}
 			case "date-help":

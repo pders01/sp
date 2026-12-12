@@ -128,7 +128,7 @@ func TestPrivacySessionCancelWaitsAndLocksSuccessfulKDF(t *testing.T) {
 	f.app.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	f.app.Update(privacyKey("e"))
 	f.app.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if f.app.privacy.job != job || !job.cancelRequested || f.app.privacy.editor != nil || f.app.privacy.editAfter != "" || f.locks.Load() != 0 {
+	if f.app.privacy.job != job || !job.cancelRequested || f.app.privacy.editor != nil || f.app.privacy.intent != (unlockIntent{}) || f.locks.Load() != 0 {
 		t.Fatal("cancel must retain ownership and block actions until KDF completion")
 	}
 	if !strings.Contains(f.app.View(), "waiting for key derivation") {
@@ -170,6 +170,40 @@ func TestPrivacySessionCloseOwnsUnstartedCommand(t *testing.T) {
 	}
 }
 
+func TestUnlockResumesOnlyTheRequestedActionAndDate(t *testing.T) {
+	for _, shortcut := range []string{"e", "a"} {
+		t.Run(shortcut, func(t *testing.T) {
+			f := newPrivacySessionFixture(t)
+			a := f.app
+			a.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, nil, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
+				t.Fatal("resuming a chooser applied a template")
+				return TemplateApplyResult{}, nil
+			})
+			date := a.selectedDate()
+			a.Update(privacyKey(shortcut))
+			job, _, _ := privacySessionSubmit(t, f, "synthetic secret")
+			// A background selection change must not retarget an accepted action.
+			a.nb.AddPage("2040-01-01")
+			a.nb.SetCurrentDate("2040-01-01")
+			result := privacySessionComplete(f, job, nil)
+			editor, chooser := a.privacy.editor, a.templateChooser
+			if a.privacy.intent != (unlockIntent{}) || a.selectedDate() == date {
+				t.Fatal("unlock retained an intent or changed the visible date")
+			}
+			if shortcut == "e" && (editor == nil || editor.date != date || chooser != nil) {
+				t.Fatal("unlock did not resume the original edit")
+			}
+			if shortcut == "a" && (chooser == nil || chooser.date != date || editor != nil) {
+				t.Fatal("unlock did not resume the original template request")
+			}
+			a.Update(result)
+			if a.privacy.editor != editor || a.templateChooser != chooser {
+				t.Fatal("a duplicate result resumed the action twice")
+			}
+		})
+	}
+}
+
 func TestPrivacySessionTemplateIntentResumesAndCancels(t *testing.T) {
 	for _, cancel := range []bool{false, true} {
 		t.Run(map[bool]string{false: "resume", true: "cancel"}[cancel], func(t *testing.T) {
@@ -177,21 +211,21 @@ func TestPrivacySessionTemplateIntentResumesAndCancels(t *testing.T) {
 			f.app.SetTemplates([]DayTemplate{{ID: "one", Name: "One"}}, nil, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
 				return TemplateApplyResult{}, nil
 			})
-			date := f.app.privateDate()
+			date := f.app.selectedDate()
 			f.app.Update(privacyKey("a"))
-			if f.app.privacy.prompt == nil || f.app.privacy.templateAfter != date || f.app.templateChooser != nil {
+			if f.app.privacy.prompt == nil || f.app.privacy.intent != (unlockIntent{action: unlockForTemplates, date: date}) || f.app.templateChooser != nil {
 				t.Fatal("locked template action did not prompt with retained intent")
 			}
 			if cancel {
 				f.app.Update(tea.KeyMsg{Type: tea.KeyEsc})
-				if f.app.privacy.templateAfter != "" {
+				if f.app.privacy.intent != (unlockIntent{}) {
 					t.Fatal("cancel retained template intent")
 				}
 				f.app.Update(privacyKey("u"))
 			}
 			job, _, _ := privacySessionSubmit(t, f, "wrong synthetic secret")
 			privacySessionComplete(f, job, errors.New("incorrect passphrase"))
-			if !cancel && f.app.privacy.templateAfter != date {
+			if !cancel && f.app.privacy.intent != (unlockIntent{action: unlockForTemplates, date: date}) {
 				t.Fatal("failed authentication lost the pending template action")
 			}
 			job, _, _ = privacySessionSubmit(t, f, "synthetic secret")

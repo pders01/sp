@@ -40,6 +40,21 @@ type PrivacyHooks struct {
 	Recover     func(date, content string) (string, error)
 }
 
+type unlockAction uint8
+
+const (
+	unlockOnly unlockAction = iota
+	unlockForEdit
+	unlockForTemplates
+)
+
+// An accepted prompt owns at most one continuation and its original date.
+// Failed authentication keeps it. Cancellation or successful handoff clears it.
+type unlockIntent struct {
+	action unlockAction
+	date   string
+}
+
 type privacyState struct {
 	hooks            PrivacyHooks
 	prompt           *privatePassphraseInput
@@ -48,8 +63,7 @@ type privacyState struct {
 	unlockTitle      string // Optional standalone context; never contains a secret.
 	standaloneUnlock bool
 	promptInvalid    bool // Sticky until submission/cancellation; never sanitize a secret.
-	editAfter        string
-	templateAfter    string
+	intent           unlockIntent
 	job              *privateUnlockJob
 	closed           bool
 	editor           *privateEditor
@@ -107,13 +121,6 @@ func (a *App) RecoverPrivateEdit() error {
 	return fmt.Errorf("unsaved private edit preserved in encrypted recovery: %s", path)
 }
 
-func (a *App) privateDate() string {
-	if a.mode == ModeCalendar {
-		return a.cal.CursorDate()
-	}
-	return a.nb.GetCurrentPage()
-}
-
 func (a *App) startPrivateEdit(date string) tea.Cmd {
 	if a.privacy.closed || a.privacy.job != nil || date == "" || a.privacy.hooks.Load == nil {
 		return nil
@@ -127,8 +134,7 @@ func (a *App) startPrivateEdit(date string) tea.Cmd {
 		a.showPrivatePage(date, page)
 	}
 	if page.Locked {
-		a.privacy.editAfter = date
-		return a.startUnlock()
+		return a.unlockFor(unlockIntent{action: unlockForEdit, date: date})
 	}
 	editor := newPrivateEditor(date, page.Private, a.privacy.hooks.Save, a.privacy.hooks.Recover, page.Applied...)
 	if editor.err != nil {
@@ -154,6 +160,10 @@ func (a *App) startPrivateEdit(date string) tea.Cmd {
 }
 
 func (a *App) startUnlock() tea.Cmd {
+	return a.unlockFor(unlockIntent{action: unlockOnly})
+}
+
+func (a *App) unlockFor(intent unlockIntent) tea.Cmd {
 	if a.privacy.closed || a.privacy.job != nil {
 		return nil
 	}
@@ -172,6 +182,7 @@ func (a *App) startUnlock() tea.Cmd {
 	input.KeyMap.Paste.SetEnabled(false)
 	input.Width = max(1, a.nb.width-lipgloss.Width(input.Prompt)-1)
 	input.Focus()
+	a.privacy.intent = intent
 	a.privacy.prompt = &input
 	a.privacy.keyHelp = nil
 	a.privacy.promptErr, a.privacy.unlockFailure = "", ""
@@ -234,10 +245,6 @@ func privateUnlockTick(job *privateUnlockJob) tea.Cmd {
 	})
 }
 
-func (p *privacyState) clearIntent() {
-	p.editAfter, p.templateAfter = "", ""
-}
-
 func (a *App) launchPrivateUnlock(secret []byte) tea.Cmd {
 	p := a.privacy
 	job := &privateUnlockJob{result: make(chan privateUnlockedMsg, 1), done: make(chan struct{})}
@@ -265,32 +272,13 @@ func (a *App) finishPrivateUnlock(err error) tea.Cmd {
 	p.prompt, p.keyHelp = nil, nil
 	p.promptErr, p.unlockFailure, p.promptInvalid = "", "", false
 	a.refreshPrivatePage()
-	date, templateDate := p.editAfter, p.templateAfter
-	p.clearIntent()
-	if date != "" {
-		return a.startPrivateEdit(date)
-	}
-	if templateDate != "" {
-		if p.hooks.Load == nil {
-			a.setPrivacyStatus("Private template metadata is unavailable; retry templates after reloading.")
-			return nil
-		}
-		page, err := p.hooks.Load(templateDate)
-		if err != nil {
-			a.setPrivacyStatus("Cannot load private template metadata: " + err.Error())
-			return nil
-		}
-		if page.Locked {
-			a.setPrivacyStatus("Private template metadata is locked; unlock and retry templates.")
-			return nil
-		}
-		a.setApplied(templateDate, page.Applied)
-		// Resolution stays lazy, but the date belongs to the original action,
-		// not whichever page may now be active.
-		a.openTemplateChooser()
-		if a.templateChooser != nil {
-			a.templateChooser.date = templateDate
-		}
+	intent := p.intent
+	p.intent = unlockIntent{}
+	switch intent.action {
+	case unlockForEdit:
+		return a.startPrivateEdit(intent.date)
+	case unlockForTemplates:
+		a.openPrivateTemplates(intent.date)
 		return nil
 	}
 	a.setPrivacyStatus("Private notes unlocked for this SP process.")
@@ -352,7 +340,7 @@ func (a *App) clearPrivateProjections() {
 	}
 	p.prompt, p.keyHelp = nil, nil
 	p.promptErr, p.unlockFailure, p.promptInvalid = "", "", false
-	p.clearIntent()
+	p.intent = unlockIntent{}
 	a.appliedTemplates = make(map[string]map[string]bool)
 	a.templateChooser = nil
 	a.cal.keyHelp, a.cal.review = nil, nil
@@ -364,7 +352,7 @@ func (a *App) lockPrivacy() tea.Cmd {
 	p := a.privacy
 	if p.job != nil {
 		p.job.cancelRequested = true
-		p.clearIntent()
+		p.intent = unlockIntent{}
 		return nil
 	}
 	if a.templateChooser != nil && a.templateChooser.applying {
@@ -398,7 +386,7 @@ func (a *App) closePrivacy() error {
 		return nil
 	}
 	p.closed = true
-	p.clearIntent()
+	p.intent = unlockIntent{}
 	if p.job != nil {
 		p.job.cancelRequested = true
 		<-p.job.done
@@ -467,7 +455,7 @@ func (a *App) updateUnlock(msg tea.Msg) tea.Cmd {
 	if p.job != nil {
 		if key, ok := msg.(tea.KeyMsg); ok && (key.Type == tea.KeyEsc || key.Type == tea.KeyCtrlC || key.Type == tea.KeyCtrlL) {
 			p.job.cancelRequested = true
-			p.clearIntent()
+			p.intent = unlockIntent{}
 		}
 		return nil
 	}
@@ -499,7 +487,7 @@ func (a *App) updateUnlock(msg tea.Msg) tea.Cmd {
 		case tea.KeyEsc, tea.KeyCtrlC:
 			p.prompt.SetValue("")
 			p.prompt = nil
-			p.clearIntent()
+			p.intent = unlockIntent{}
 			p.promptErr, p.unlockFailure, p.promptInvalid = "", "", false
 			return nil
 		case tea.KeySpace:
@@ -559,46 +547,25 @@ func (a *App) updateUnlock(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-func (a *App) privateShortcut(key tea.KeyMsg) (bool, tea.Cmd) {
-	p := a.privacy
-	// Only single-rune navigation shortcuts and a physical Enter belong
-	// to this router; batched text spelling a key name is not a key.
-	shortcut := ""
-	if key.Type == tea.KeyEnter {
-		shortcut = "enter"
-	} else if key.Type == tea.KeyRunes && len(key.Runes) == 1 && !key.Alt {
-		shortcut = string(key.Runes)
+// A direct request and a resumed request must check the same metadata
+// before resolving trusted templates, always for the requested date.
+func (a *App) openPrivateTemplates(date string) {
+	load := a.privacy.hooks.Load
+	if load == nil {
+		a.setPrivacyStatus("Private template metadata is unavailable; retry templates after reloading.")
+		return
 	}
-	switch shortcut {
-	case "u":
-		return true, a.startUnlock()
-	case "enter", "e", "i":
-		if a.mode == ModeNotebook || (shortcut != "enter" && a.cal.view == ViewMonth) {
-			date := a.privateDate()
-			if a.mode == ModeNotebook {
-				date = a.nb.editDate()
-			}
-			return true, a.startPrivateEdit(date)
-		}
-	case "a":
-		if p.hooks.IsUnlocked == nil || !p.hooks.IsUnlocked() {
-			p.templateAfter = a.privateDate()
-			return true, a.startUnlock()
-		}
-		if p.hooks.Load != nil {
-			page, err := p.hooks.Load(a.privateDate())
-			if err != nil {
-				a.setPrivacyStatus("Cannot load private template metadata: " + err.Error())
-				return true, nil
-			}
-			if page.Locked {
-				a.setPrivacyStatus("Private template metadata is locked; unlock and retry templates.")
-				return true, nil
-			}
-			a.setApplied(a.privateDate(), page.Applied)
-		}
+	page, err := load(date)
+	if err != nil {
+		a.setPrivacyStatus("Cannot load private template metadata: " + err.Error())
+		return
 	}
-	return false, nil
+	if page.Locked {
+		a.setPrivacyStatus("Private template metadata is locked; unlock and retry templates.")
+		return
+	}
+	a.setApplied(date, page.Applied)
+	a.openTemplateChooser(date)
 }
 
 func (a *App) closedView() string {

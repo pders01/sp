@@ -103,16 +103,9 @@ func (a *App) SetTemplates(options []DayTemplate, applied map[string][]string, a
 	a.applyTemplates = apply
 }
 
-func (a *App) startTemplateChooser() bool {
+func (a *App) startTemplateChooser(date string) bool {
 	if len(a.templates) == 0 || a.applyTemplates == nil {
 		return false
-	}
-	var date string
-	switch a.mode {
-	case ModeCalendar:
-		date = a.cal.CursorDate()
-	case ModeNotebook:
-		date, _ = a.nb.CurrentContent()
 	}
 	if date == "" {
 		return false

@@ -34,7 +34,7 @@ func (a *App) SetTemplateResolver(resolve func() error) {
 	a.cal.templatesAvailable, a.nb.templatesAvailable = resolve != nil, resolve != nil
 }
 
-func (a *App) openTemplateChooser() bool {
+func (a *App) openTemplateChooser(date string) bool {
 	if a.templateResolver != nil {
 		if err := a.templateResolver(); err != nil {
 			a.SetNotice(fmt.Sprintf("Templates unavailable: %v; browsing and ordinary editing remain available.", err))
@@ -42,7 +42,7 @@ func (a *App) openTemplateChooser() bool {
 		}
 		a.templateResolver = nil
 	}
-	return a.startTemplateChooser()
+	return a.startTemplateChooser(date)
 }
 
 func (a *App) SetConfigurationNotices(notices []string) {

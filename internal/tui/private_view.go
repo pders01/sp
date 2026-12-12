@@ -40,7 +40,7 @@ func (a *App) unlockView() string {
 	if width < 24 || height < minimum {
 		return smallTerminal(a.unlockTitle(), width, height, 24, minimum, "F1: help · Esc: "+a.unlockExitLabel())
 	}
-	date := a.privateDate()
+	date := a.selectedDate()
 	caption := "Session only"
 	if date != "" {
 		caption += " · " + date

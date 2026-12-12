@@ -238,13 +238,13 @@ func TestDateJumpCancelPreservesYearLayer(t *testing.T) {
 func TestDateJumpOpensAndCancelsWithoutChangingView(t *testing.T) {
 	for _, mode := range []AppMode{ModeCalendar, ModeNotebook} {
 		app := workflowApp(t, mode, map[string]string{"2026-02-14": "saved"})
-		before := app.privateDate()
+		before := app.selectedDate()
 		app.Update(privacyKey("d"))
 		if !strings.Contains(app.View(), "Jump to date") {
 			t.Fatal("viewer has no direct date prompt")
 		}
 		app.Update(tea.KeyMsg{Type: tea.KeyEsc})
-		if app.privateDate() != before || app.Mode() != mode || app.IsQuitting() {
+		if app.selectedDate() != before || app.Mode() != mode || app.IsQuitting() {
 			t.Fatal("cancelling date prompt changed navigation")
 		}
 	}
