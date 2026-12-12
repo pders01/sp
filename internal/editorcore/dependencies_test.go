@@ -16,6 +16,7 @@ import (
 func TestEditorPackageBoundaries(t *testing.T) {
 	const module = "github.com/pders01/sp/"
 	allowed := map[string][]string{
+		"editstate":     {"internal/scratchpad"},
 		"editorcore":    nil,
 		"editorsandbox": nil,
 		"embeddedvim":   {"internal/editorcore"},
