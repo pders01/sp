@@ -66,7 +66,7 @@ func (a *App) SetPrivacy(hooks PrivacyHooks) {
 	// A failed reconfiguration must leave the running editor usable, not turn
 	// it into a closed session with the only unsealed copy trapped in memory.
 	if a.privacy != nil && !a.privacy.closed {
-		if err := a.sealPrivacyDraft(); err != nil {
+		if _, err := a.releasePrivateDraft(); err != nil {
 			a.setPrivacyStatus(err.Error())
 			return
 		}
@@ -104,16 +104,9 @@ func (a *App) SetPrivacy(hooks PrivacyHooks) {
 // RecoverPrivateEdit preserves changed text after an abnormal TUI shutdown. The
 // returned message includes the encrypted path; nil means no unsaved private text.
 func (a *App) RecoverPrivateEdit() error {
-	if a.privacy == nil || a.privacy.editor == nil {
-		return nil
-	}
-	e := a.privacy.editor
-	if e.done || !e.needsRecovery() {
-		return nil
-	}
-	path, err := e.recovery()
-	if err != nil {
-		return privateRecoveryError(path, err)
+	path, err := a.releasePrivateDraft()
+	if err != nil || path == "" {
+		return err
 	}
 	return fmt.Errorf("unsaved private edit preserved in encrypted recovery: %s", path)
 }
@@ -356,21 +349,29 @@ func (a *App) updatePrivacySession(msg tea.Msg) (bool, tea.Cmd) {
 	return true, a.lockPrivacy()
 }
 
-func (a *App) sealPrivacyDraft() error {
+// releasePrivateDraft is only for terminal transitions (lock, replacement
+// or shutdown). Once released, a later Close must not seal a second copy.
+// A missing or unconfirmed receipt leaves the editor owned for another try.
+func (a *App) releasePrivateDraft() (string, error) {
 	p := a.privacy
-	if p.editor == nil || p.editor.done || !p.editor.needsRecovery() {
-		return nil
+	if p == nil || p.editor == nil {
+		return "", nil
 	}
-	path, err := p.editor.recovery()
-	if err != nil {
-		return privateRecoveryError(path, err)
+	var path string
+	if !p.editor.done && p.editor.needsRecovery() {
+		var err error
+		path, err = p.editor.recovery()
+		if err != nil {
+			return path, privateRecoveryError(path, err)
+		}
 	}
-	return nil
+	p.editor = nil
+	return path, nil
 }
 
 // clearPrivateProjections drops references; it does not promise secure erasure
 // of Go strings, terminal scrollback, or memory previously held by callers.
-func (a *App) clearPrivateProjections(discardEditor bool) {
+func (a *App) clearPrivateProjections() {
 	p := a.privacy
 	if p.prompt != nil {
 		p.prompt.SetValue("")
@@ -378,9 +379,6 @@ func (a *App) clearPrivateProjections(discardEditor bool) {
 	p.prompt, p.keyHelp = nil, nil
 	p.promptErr, p.unlockFailure, p.promptInvalid = "", "", false
 	p.clearIntent()
-	if discardEditor {
-		p.editor = nil
-	}
 	a.appliedTemplates = make(map[string]map[string]bool)
 	a.templateChooser = nil
 	a.cal.keyHelp, a.cal.review = nil, nil
@@ -405,14 +403,14 @@ func (a *App) lockPrivacy() tea.Cmd {
 		a.setPrivacyStatus("Locking is unavailable for this session.")
 		return nil
 	}
-	if err := a.sealPrivacyDraft(); err != nil {
+	if _, err := a.releasePrivateDraft(); err != nil {
 		message := fmt.Sprintf("Cannot lock: %v. Draft retained in the editor.", err)
 		p.editor.setNotice(writerRecoveryFailed, message)
 		a.setPrivacyStatus(message)
 		return nil
 	}
 	p.hooks.Lock()
-	a.clearPrivateProjections(true)
+	a.clearPrivateProjections()
 	a.setPrivacyStatus("Private notes locked. Press u to unlock.")
 	return nil
 }
@@ -432,11 +430,11 @@ func (a *App) closePrivacy() error {
 		<-p.job.done
 		p.job = nil
 	}
-	err := a.sealPrivacyDraft()
+	_, err := a.releasePrivateDraft()
 	if p.hooks.Lock != nil {
 		p.hooks.Lock()
 	}
-	a.clearPrivateProjections(err == nil)
+	a.clearPrivateProjections()
 	return err
 }
 
@@ -986,15 +984,19 @@ func runPrivateEditor(model *privateEditor) error {
 }
 
 func (e *privateEditor) finishRun(runErr error) error {
-	if runErr != nil {
-		return e.recoverStopped(runErr)
+	if e.done {
+		// Terminal cleanup can fail after a completed save or sealed exit.
+		// Report both facts without treating the released draft as live.
+		if runErr != nil {
+			return errors.Join(e.err, runErr)
+		}
+		return e.err
 	}
-	if !e.done {
-		// Defense in depth for other nil-error exits: only the editor can
-		// authorize completion. Never silently discard an unfinished draft.
-		return e.recoverStopped(ErrPrivateEditorInterrupted)
+	if runErr == nil {
+		// Only the editor can authorize completion.
+		runErr = ErrPrivateEditorInterrupted
 	}
-	return e.err
+	return e.recoverStopped(runErr)
 }
 
 func (e *privateEditor) recoverStopped(err error) error {

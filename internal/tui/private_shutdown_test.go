@@ -200,6 +200,52 @@ func TestPrivateEditorMissingRecoveryReceiptRetainsDraft(t *testing.T) {
 	}
 }
 
+func TestPrivateViewerSealsOnceAcrossReleasePaths(t *testing.T) {
+	for _, reason := range []string{"reconfigure", "abnormal shutdown"} {
+		t.Run(reason, func(t *testing.T) {
+			app := newTestApp(ModeNotebook)
+			defer app.Close()
+			calls := 0
+			app.SetPrivacy(PrivacyHooks{
+				Load: func(string) (PrivatePage, error) { return PrivatePage{Private: "saved"}, nil },
+				Recover: func(_, text string) (string, error) {
+					calls++
+					if text != "unsaved" {
+						t.Fatal("wrong recovery contents")
+					}
+					return "retained.age", nil
+				},
+			})
+			app.Update(privacyKey("e"))
+			app.privacy.editor.input.SetValue("unsaved")
+			if reason == "reconfigure" {
+				app.SetPrivacy(PrivacyHooks{})
+			} else if err := app.RecoverPrivateEdit(); err == nil || !strings.Contains(err.Error(), "retained.age") {
+				t.Fatal("abnormal shutdown did not report the durable path")
+			}
+			app.Close()
+			if calls != 1 || len(app.recoveries) != 1 || app.privacy.editor != nil {
+				t.Fatalf("release sealed %d copies, tracked %d paths", calls, len(app.recoveries))
+			}
+		})
+	}
+}
+
+func TestPrivateEditorTerminalErrorAfterReleaseDoesNotSealAgain(t *testing.T) {
+	calls := 0
+	e := newPrivateEditor("2026-02-14", "saved", nil, func(_, _ string) (string, error) {
+		calls++
+		return "retained.age", nil
+	})
+	e.input.SetValue("changed")
+	e.Update(privateEditorInterruptedMsg{})
+	cause := errors.New("synthetic terminal cleanup failure")
+	err := e.finishRun(cause)
+	if calls != 1 || !errors.Is(err, cause) || !errors.Is(err, ErrPrivateEditorInterrupted) || !strings.Contains(err.Error(), "retained.age") {
+		t.Fatalf("release sealed %d copies or lost the interruption/cleanup error: %v", calls, err)
+	}
+}
+
 func TestPrivateEditorCompletedSaveDoesNotRecoverAgain(t *testing.T) {
 	calls := 0
 	e := newPrivateEditor("2026-02-14", "saved", func(_, _, _ string) error { return nil }, func(_, _ string) (string, error) { calls++; return "unexpected.age", nil })
