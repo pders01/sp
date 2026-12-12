@@ -83,35 +83,6 @@ func newAppAt(days *notebook.Index, mode AppMode, today string) *App {
 // Views exposes the configured models for terminal wiring and selection.
 func (a *App) Views() (*Calendar, *Notebook) { return a.cal, a.nb }
 
-// noteChanged is called only after publication, including uncertain durability.
-func (a *App) noteChanged(date, content string) {
-	if a.privacy == nil {
-		a.nb.SetPageContent(date, content)
-		return
-	}
-	a.nb.AddPage(date)
-	a.days.Published(date)
-	a.refreshPublicPage(date)
-	if a.mode == ModeNotebook && a.nb.GetCurrentPage() == date {
-		a.refreshPrivatePage()
-	}
-}
-
-// A shared-only date already has a record, but loading an empty editor on it
-// does not publish an empty personal note.
-func (a *App) noteLoaded(date, content string) {
-	if a.privacy == nil && (a.days.Day(date).HasPrivate || content != "") {
-		a.nb.SetPageContent(date, content)
-	}
-}
-
-// SetPlaintextSource keeps public navigation independent of personal reads.
-func (a *App) SetPlaintextSource(inspect func(string) (PublicPage, error), load func(string) (notebook.PlaintextPage, error)) {
-	if !a.days.Protected() {
-		a.nb.inspectShared, a.loadPlaintext = inspect, load
-	}
-}
-
 // Init starts the one application-wide appearance subscription. Both views
 // share its preference/resolution without sharing transient status banners.
 func (a *App) Init() tea.Cmd {
@@ -270,27 +241,6 @@ func (a *App) drillToNotebook(date string) {
 	a.refreshPublicPage(date)
 	a.mode = ModeNotebook
 	a.refreshReader()
-}
-
-// A public inspection can discover a new personal note or a previously
-// unreadable one. Only the personal reader may request its missing body.
-func (a *App) refreshReader() {
-	if a.privacy != nil {
-		a.refreshPrivatePage()
-		return
-	}
-	date := a.nb.GetCurrentPage()
-	if date == "" || !a.days.NeedsPlaintext(date) || a.loadPlaintext == nil {
-		return
-	}
-	page, err := a.loadPlaintext(date)
-	if err != nil {
-		a.days.PersonalFailure(date)
-	} else {
-		a.days.ReplacePlaintext(date, page)
-		a.setApplied(date, page.Applied)
-	}
-	a.nb.updateViewportContent()
 }
 
 func (a *App) updateNotebook(msg tea.Msg) (tea.Model, tea.Cmd) {

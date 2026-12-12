@@ -10,20 +10,6 @@ import (
 	"github.com/pders01/sp/internal/tui"
 )
 
-func publicPage(shared scratchpad.SharedPage) tui.PublicPage {
-	return tui.PublicPage{Exists: shared.Exists, HasPrivate: shared.HasPrivate, Shared: shared.Content}
-}
-
-func makeSharedInspector(mgr *scratchpad.Manager) func(string) (tui.PublicPage, error) {
-	return func(date string) (tui.PublicPage, error) {
-		shared, err := mgr.ReadShared(date)
-		if err != nil {
-			return tui.PublicPage{}, err
-		}
-		return publicPage(*shared), nil
-	}
-}
-
 func makePrivacyHooks(mgr *scratchpad.Manager) tui.PrivacyHooks {
 	inspect := makeSharedInspector(mgr)
 	return tui.PrivacyHooks{
