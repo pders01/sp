@@ -5,19 +5,28 @@ import (
 	"github.com/pders01/sp/internal/tui"
 )
 
-func makePolicySaver(mgr *scratchpad.Manager, encrypted bool) tui.Saver {
+// The reviewed policy is a store constraint. Its caption is display-only.
+type savePolicy bool
+
+const (
+	savePlaintext savePolicy = false
+	saveEncrypted savePolicy = true
+)
+
+func (p savePolicy) caption() string {
+	if p == saveEncrypted {
+		return "Saving encrypted"
+	}
+	return "Saving as plaintext"
+}
+
+func makePolicySaver(mgr *scratchpad.Manager, policy savePolicy) tui.Saver {
 	return func(date, original, content string) error {
-		return mgr.SaveContentWithPrivacyPolicy(date, original, content, encrypted)
+		return mgr.SaveContentWithPrivacyPolicy(date, original, content, policy == saveEncrypted)
 	}
 }
 
-func recoverySavePolicy(mgr *scratchpad.Manager) (string, error) {
+func recoverySavePolicy(mgr *scratchpad.Manager) (savePolicy, error) {
 	enabled, err := mgr.PrivacyEnabled()
-	if err != nil {
-		return "", err
-	}
-	if enabled {
-		return "Saving encrypted", nil
-	}
-	return "Saving as plaintext", nil
+	return savePolicy(enabled), err
 }

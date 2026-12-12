@@ -18,24 +18,24 @@ func TestRecoverySavePolicyTracksEnabledAndDisabledStore(t *testing.T) {
 		t.Fatal(managerErr)
 	}
 	defer mgr.Lock()
-	if got, err := recoverySavePolicy(mgr); err != nil || got != "Saving as plaintext" {
-		t.Fatalf("legacy policy %q %v", got, err)
+	if got, err := recoverySavePolicy(mgr); err != nil || got != savePlaintext || got.caption() != "Saving as plaintext" {
+		t.Fatalf("legacy policy %v %v", got, err)
 	}
 	secret := []byte("synthetic recovery policy passphrase")
 	defer clear(secret)
 	if err := mgr.EnablePrivacy(secret); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := recoverySavePolicy(mgr); err != nil || got != "Saving encrypted" {
-		t.Fatalf("enabled policy %q %v", got, err)
+	if got, err := recoverySavePolicy(mgr); err != nil || got != saveEncrypted || got.caption() != "Saving encrypted" {
+		t.Fatalf("enabled policy %v %v", got, err)
 	}
 	privateSave := makePrivacyHooks(mgr).Save
 	privateTemplates := makeTemplateApplier(mgr, []templates.Definition{{ID: "one", Name: "One", File: filepath.Join(t.TempDir(), "must-not-read.md")}}, true)
 	if err := mgr.DisablePrivacy(secret); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := recoverySavePolicy(mgr); err != nil || got != "Saving as plaintext" {
-		t.Fatalf("disabled policy %q %v", got, err)
+	if got, err := recoverySavePolicy(mgr); err != nil || got != savePlaintext || got.caption() != "Saving as plaintext" {
+		t.Fatalf("disabled policy %v %v", got, err)
 	}
 	if err := privateSave("2026-01-01", "", "PRIVATE_MUST_NOT_BECOME_PLAINTEXT"); !errors.Is(err, scratchpad.ErrPrivacyPolicyChanged) {
 		t.Fatalf("private save followed disabled policy: %v", err)

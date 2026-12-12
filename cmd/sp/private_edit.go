@@ -45,7 +45,7 @@ func makePrivacyHooks(mgr *scratchpad.Manager) tui.PrivacyHooks {
 			page.Applied = append([]string(nil), private.AppliedTemplates...)
 			return page, nil
 		},
-		Save: makePolicySaver(mgr, true), Recover: mgr.SealRecovery,
+		Save: makePolicySaver(mgr, saveEncrypted), Recover: mgr.SealRecovery,
 	}
 }
 
@@ -80,5 +80,5 @@ func editPrivateAndSave(mgr *scratchpad.Manager, pickedDate string, preference .
 	if err != nil {
 		return fmt.Errorf("failed to load private scratchpad: %w", err)
 	}
-	return tui.EditPrivateWithTheme(page.Date, page.Content, page.AppliedTemplates, makePolicySaver(mgr, true), mgr.SealRecovery, makeLoader(mgr), theme)
+	return tui.EditPrivateWithTheme(page.Date, page.Content, page.AppliedTemplates, makePolicySaver(mgr, saveEncrypted), mgr.SealRecovery, makeLoader(mgr), theme)
 }

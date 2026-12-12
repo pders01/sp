@@ -107,8 +107,9 @@ func newRecoverCommand(factory managerFactory) *cobra.Command {
 			if promptErr != nil {
 				return promptErr
 			}
-			fmt.Fprintln(cmd.ErrOrStderr(), policy+". Review before saving: this replaces private Markdown, not an automatic merge. The recovery file is retained.")
-			return tui.EditRecoveredPrivateWithPolicy(recovery.Date, current.Content, recovery.Content, current.AppliedTemplates, makePolicySaver(mgr, policy == "Saving encrypted"), mgr.SealRecovery, makeLoader(mgr), policy, cfg.UI.Theme)
+			caption := policy.caption()
+			fmt.Fprintln(cmd.ErrOrStderr(), caption+". Review before saving: this replaces private Markdown, not an automatic merge. The recovery file is retained.")
+			return tui.EditRecoveredPrivateWithPolicy(recovery.Date, current.Content, recovery.Content, current.AppliedTemplates, makePolicySaver(mgr, policy), mgr.SealRecovery, makeLoader(mgr), caption, cfg.UI.Theme)
 		},
 	}
 	cmd.Flags().BoolVar(&list, "list", false, "List recovery paths without unlocking or reading note text")
