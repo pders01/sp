@@ -7,7 +7,7 @@ import (
 
 func TestRecoveryPolicyCaptionSurvivesStatusChanges(t *testing.T) {
 	model := recoveredPrivateEditor("2026-01-01", "saved", "recovered", nil, nil, nil, "Saving as plaintext")
-	model.status = "unrelated status"
+	model.setNotice(writerMessage, "unrelated status")
 	if !strings.Contains(model.View(), "Saving as plaintext") || model.input.Value() != "recovered" || model.input.pos != 0 {
 		t.Fatal("recovery policy or exact draft/orientation was hidden")
 	}

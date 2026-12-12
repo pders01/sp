@@ -51,18 +51,19 @@ type PrivacyHooks struct {
 }
 
 type privacyState struct {
-	hooks           PrivacyHooks
-	prompt          *privatePassphraseInput
-	promptErr       string
-	unlockTitle     string // Optional standalone context; never contains a secret.
-	unlockExitLabel string
-	promptInvalid   bool // Sticky until submission/cancellation; never sanitize a secret.
-	editAfter       string
-	templateAfter   string
-	job             *privateUnlockJob
-	closed          bool
-	editor          *privateEditor
-	keyHelp         *keyHelp
+	hooks            PrivacyHooks
+	prompt           *privatePassphraseInput
+	promptErr        string // Input validation or configuration error.
+	unlockFailure    string // Authentication diagnostic, shown only in F1.
+	unlockTitle      string // Optional standalone context; never contains a secret.
+	standaloneUnlock bool
+	promptInvalid    bool // Sticky until submission/cancellation; never sanitize a secret.
+	editAfter        string
+	templateAfter    string
+	job              *privateUnlockJob
+	closed           bool
+	editor           *privateEditor
+	keyHelp          *keyHelp
 }
 
 // SetPrivacy switches editing to the in-memory editor. No external editor or
@@ -224,7 +225,6 @@ func (a *App) startPrivateEdit(date string) tea.Cmd {
 	a.privacy.editor = editor
 	a.privacy.editor.onRecovery = a.trackRecovery
 	a.privacy.editor.theme = a.nb.theme
-	a.privacy.editor.savePolicy = "Saving encrypted"
 	a.privacy.editor.canRelock = a.privacy.hooks.Lock != nil
 	a.privacy.editor.load = func(date string) (string, error) {
 		page, err := a.privacy.hooks.Load(date)
@@ -261,7 +261,7 @@ func (a *App) startUnlock() tea.Cmd {
 	input.Focus()
 	a.privacy.prompt = &input
 	a.privacy.keyHelp = nil
-	a.privacy.promptErr = ""
+	a.privacy.promptErr, a.privacy.unlockFailure = "", ""
 	a.privacy.promptInvalid = false
 	return textinput.Blink
 }
@@ -328,7 +328,7 @@ func (p *privacyState) clearIntent() {
 func (a *App) launchPrivateUnlock(secret []byte) tea.Cmd {
 	p := a.privacy
 	job := &privateUnlockJob{result: make(chan privateUnlockedMsg, 1), done: make(chan struct{})}
-	p.job, p.promptErr = job, ""
+	p.job, p.promptErr, p.unlockFailure = job, "", ""
 	unlock := p.hooks.Unlock
 	go func() {
 		err := unlock(secret)
@@ -346,11 +346,11 @@ func (a *App) launchPrivateUnlock(secret []byte) tea.Cmd {
 func (a *App) finishPrivateUnlock(err error) tea.Cmd {
 	p := a.privacy
 	if err != nil {
-		p.promptErr = fmt.Sprintf("Unlock failed: %v", err)
+		p.promptErr, p.unlockFailure = "", fmt.Sprintf("Unlock failed: %v", err)
 		return nil
 	}
 	p.prompt, p.keyHelp = nil, nil
-	p.promptErr, p.promptInvalid = "", false
+	p.promptErr, p.unlockFailure, p.promptInvalid = "", "", false
 	a.refreshPrivatePage()
 	date, templateDate := p.editAfter, p.templateAfter
 	p.clearIntent()
@@ -452,7 +452,7 @@ func (a *App) clearPrivateProjections(discardEditor bool) {
 		p.prompt.SetValue("")
 	}
 	p.prompt, p.keyHelp = nil, nil
-	p.promptErr, p.promptInvalid = "", false
+	p.promptErr, p.unlockFailure, p.promptInvalid = "", "", false
 	p.clearIntent()
 	if discardEditor {
 		p.editor = nil
@@ -490,7 +490,7 @@ func (a *App) lockPrivacy() tea.Cmd {
 	}
 	if err := a.sealPrivacyDraft(); err != nil {
 		message := fmt.Sprintf("Cannot lock: %v. Draft retained in the editor.", err)
-		p.editor.status = message
+		p.editor.setNotice(writerRecoveryFailed, message)
 		a.setPrivacyStatus(message)
 		return nil
 	}
@@ -589,8 +589,12 @@ func (a *App) updatePrivacy(msg tea.Msg) (handled bool, cmd tea.Cmd) {
 		if key, ok := msg.(tea.KeyMsg); ok {
 			switch key.Type {
 			case tea.KeyF1:
-				details := p.promptErr + "\nUnlock lasts for this process. Do not enter the passphrase into an agent chat."
-				if p.unlockExitLabel == "cancel" {
+				details := p.promptErr
+				if details == "" {
+					details = p.unlockFailure
+				}
+				details += "\nUnlock lasts for this process. Do not enter the passphrase into an agent chat."
+				if p.standaloneUnlock {
 					details += "\nEscape or an empty submission cancels this operation without loading a note."
 				}
 				p.keyHelp = newKeyHelp(a.unlockTitle(), unlockBindings(), details, a.nb.width, a.nb.height)
@@ -599,7 +603,7 @@ func (a *App) updatePrivacy(msg tea.Msg) (handled bool, cmd tea.Cmd) {
 				p.prompt.SetValue("")
 				p.prompt = nil
 				p.clearIntent()
-				p.promptErr, p.promptInvalid = "", false
+				p.promptErr, p.unlockFailure, p.promptInvalid = "", "", false
 				return true, nil
 			case tea.KeySpace:
 				p.insertPassphrase(" ")
@@ -725,7 +729,8 @@ type privateEditor struct {
 	input         privateInput
 	save          Saver
 	recover       func(string, string) (string, error)
-	status        string
+	status        string // Full notice details for F1, never parsed for state.
+	noticeKind    writerNoticeKind
 	confirm       bool
 	done          bool
 	outcome       editOutcome
@@ -738,7 +743,7 @@ type privateEditor struct {
 	onRecovery    func(scratchpad.RecoveryReference)
 	load          func(string) (string, error)
 	canRelock     bool
-	savePolicy    string
+	saveCaption   string
 	theme         *themeWatcher  // Shared appearance only; the writer starts no watchers.
 	signals       chan os.Signal // Standalone only; graceful shutdown may need a retry.
 	signalDone    chan struct{}
@@ -752,7 +757,7 @@ func newPrivateEditor(date, original string, save Saver, sealRecovery func(strin
 	input.Focus()
 	input.SetWidth(80)
 	input.SetHeight(18)
-	e := &privateEditor{date: date, original: original, input: input, save: save, recover: sealRecovery, theme: newThemeWatcher(ThemePrefAuto), savePolicy: "Saving encrypted"}
+	e := &privateEditor{date: date, original: original, input: input, save: save, recover: sealRecovery, theme: newThemeWatcher(ThemePrefAuto), saveCaption: "Saving encrypted"}
 	e.openDraft(original)
 	e.resize(80, 24)
 	return e
@@ -853,7 +858,7 @@ func (e *privateEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if e.needsRecovery() {
 			path, err := e.recovery()
 			if err != nil {
-				e.status = fmt.Sprintf("Shutdown recovery failed: %v. Text remains in this editor; keep it open and retry.", privateRecoveryError(path, err))
+				e.setNotice(writerRecoveryFailed, fmt.Sprintf("Shutdown recovery failed: %v. Text remains in this editor; keep it open and retry.", privateRecoveryError(path, err)))
 				wait := e.waitSignal()
 				return e, wait
 			}
@@ -876,7 +881,7 @@ func (e *privateEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				e.original = e.review.current
 				e.conflicted, e.unconfirmed = false, false
 				e.review = nil
-				e.status = "Draft selected as replacement. Ctrl+S replaces the reviewed private Markdown; shared contributions are retained."
+				e.setNotice(writerMessage, "Draft selected as replacement. Ctrl+S replaces the reviewed private Markdown; shared contributions are retained.")
 			case 'r':
 				path, err := e.recovery()
 				if err != nil {
@@ -887,7 +892,7 @@ func (e *privateEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				e.input.SetValue(e.original)
 				e.conflicted, e.unconfirmed = false, false
 				e.review = nil
-				e.status = "Reloaded saved text; previous draft retained in encrypted recovery: " + path
+				e.setNotice(writerReloaded, "Reloaded saved text; previous draft retained in encrypted recovery: "+path)
 			}
 		}
 		return e, nil
@@ -910,7 +915,7 @@ func (e *privateEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyMsg); ok {
 		if helpRequested(key, false) {
 			e.confirm = false
-			details := e.input.Status() + "\n" + e.status + "\n" + e.savePolicy + "\nNo plaintext temporary editor file is created. Saving follows the store's current privacy policy."
+			details := e.input.Status() + "\n" + e.status + "\n" + e.saveCaption + "\nNo plaintext temporary editor file is created. Saving follows the store's current privacy policy."
 			e.keyHelp = newKeyHelp("Write · "+e.date, privateEditorBindings(e.canRelock), details, e.width, e.height)
 			if e.status != "" {
 				e.keyHelp.viewport.GotoBottom()
@@ -932,11 +937,11 @@ func (e *privateEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.KeyCtrlS:
 			e.confirm = false
 			if e.conflicted {
-				e.status = "Conflict remains. Press F2 to compare saved text and the retained draft before retrying."
+				e.setNotice(writerMessage, "Conflict remains. Press F2 to compare saved text and the retained draft before retrying.")
 				return e, nil
 			}
 			if e.input.err != "" {
-				e.status = e.input.err
+				e.setNotice(writerMessage, e.input.err)
 				return e, nil
 			}
 			if !e.needsRecovery() {
@@ -961,18 +966,7 @@ func (e *privateEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			e.conflicted = errors.Is(err, scratchpad.ErrConflict) && !e.published
 			path, recoveryErr := e.recovery()
-			e.status = fmt.Sprintf("Save failed: %v", err)
-			if e.published {
-				e.status = fmt.Sprintf("Saved, but durability is unconfirmed: %v", err)
-			}
-			if recoveryErr == nil {
-				e.status += "; encrypted recovery: " + path
-			} else {
-				e.status += fmt.Sprintf("; %v. Keep this editor open.", privateRecoveryError(path, recoveryErr))
-			}
-			if e.conflicted {
-				e.status += "; F2: compare/reload before retrying"
-			}
+			e.recordSaveFailure(err, path, recoveryErr)
 			return e, nil
 		case tea.KeyEsc, tea.KeyCtrlC:
 			if !e.needsRecovery() {
@@ -981,15 +975,16 @@ func (e *privateEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if !e.confirm {
 				e.confirm = true
-				e.status = "Unsaved changes. Press Esc/Ctrl+C again to leave with encrypted recovery, or Ctrl+S to save."
+				detail := "Unsaved changes. Press Esc/Ctrl+C again to leave with encrypted recovery, or Ctrl+S to save."
 				if e.unconfirmed {
-					e.status = "Save durability is unconfirmed. Press Esc/Ctrl+C again to leave with encrypted recovery, or Ctrl+S to retry."
+					detail = "Save durability is unconfirmed. Press Esc/Ctrl+C again to leave with encrypted recovery, or Ctrl+S to retry."
 				}
+				e.setNotice(writerMessage, detail)
 				return e, nil
 			}
 			path, err := e.recovery()
 			if err != nil {
-				e.status = fmt.Sprintf("%v. Text remains in this editor.", privateRecoveryError(path, err))
+				e.setNotice(writerRecoveryFailed, fmt.Sprintf("%v. Text remains in this editor.", privateRecoveryError(path, err)))
 				return e, nil
 			}
 			e.err = fmt.Errorf("edit cancelled; encrypted recovery: %s", path)

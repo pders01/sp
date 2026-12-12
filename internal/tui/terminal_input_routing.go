@@ -58,7 +58,7 @@ func (e *privateEditor) rejectTerminalInput(msg tea.Msg) bool {
 	}
 	if e.keyHelp == nil && e.review == nil {
 		e.input.err = rejected.reason
-		e.status = rejected.reason
+		e.setNotice(writerMessage, rejected.reason)
 		e.confirm = false
 	}
 	return true

@@ -45,7 +45,7 @@ func newUnlockScreen(options UnlockOptions) *unlockScreen {
 		},
 	})
 	screen.app.privacy.unlockTitle = options.Title
-	screen.app.privacy.unlockExitLabel = "cancel"
+	screen.app.privacy.standaloneUnlock = true
 	return screen
 }
 

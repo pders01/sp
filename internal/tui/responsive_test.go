@@ -145,7 +145,7 @@ func TestResponsivePrivateEditorRetainsExactDraft(t *testing.T) {
 	draft := "PRIVATE_笔记🙂\t " + strings.Repeat("line\r\n", 140) + "trailing  \r\n\r\n"
 	e := newPrivateEditor("2026-10-31", original, nil, nil)
 	e.input.SetValue(draft)
-	e.status = strings.Repeat("recovery/path/", 30)
+	e.setNotice(writerMessage, strings.Repeat("recovery/path/", 30))
 	for _, size := range layoutSizes {
 		e.Update(size)
 		assertFrameFits(t, e.View(), size)

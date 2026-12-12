@@ -83,6 +83,24 @@ func TestWritingFailureShowsShortOutcomeAndRetainsFullDetails(t *testing.T) {
 	}
 }
 
+func TestWritingDiagnosticTextCannotChangeOutcome(t *testing.T) {
+	// An error returned by the saver is not an outcome of the separate
+	// recovery operation, even when it contains the same wording.
+	const diagnostic = "previous recovery failed during storage maintenance"
+	e := newPrivateEditor("2026-10-31", "saved",
+		func(string, string, string) error { return errors.New(diagnostic) },
+		func(string, string) (string, error) { return "retained.age", nil })
+	e.input.SetValue("draft")
+	e.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+	if e.noticeKind != writerSaveFailed || !strings.Contains(e.outcomeSummary(), "Not saved") {
+		t.Fatalf("saver diagnostic changed recovery outcome: %s", e.outcomeSummary())
+	}
+	e.Update(tea.KeyMsg{Type: tea.KeyF1})
+	if !strings.Contains(e.keyHelp.content, diagnostic) || !strings.Contains(e.keyHelp.content, "retained.age") {
+		t.Fatal("full diagnostic and recovery path must remain available")
+	}
+}
+
 func TestWritingPublishedWarningNeverClaimsNotSaved(t *testing.T) {
 	e := newPrivateEditor("2026-10-31", "saved", func(string, string, string) error { return scratchpad.ErrDurabilityUnconfirmed }, func(string, string) (string, error) { return "/synthetic/recovery.age", nil })
 	e.resize(80, 24)

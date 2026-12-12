@@ -102,6 +102,14 @@ func TestPrivacySessionAsyncRetryAndProgress(t *testing.T) {
 	if f.app.privacy.prompt == nil || f.app.privacy.prompt.Value() != "" || f.app.privacy.prompt.EchoMode != textinput.EchoPassword {
 		t.Fatal("failed unlock did not retain an empty masked retry prompt")
 	}
+	if view := f.app.View(); !strings.Contains(view, "Unlock failed") || strings.Contains(view, "incorrect passphrase") {
+		t.Fatal("unlock form did not separate its summary from the diagnostic")
+	}
+	f.app.Update(tea.KeyMsg{Type: tea.KeyF1})
+	if !strings.Contains(f.app.privacy.keyHelp.content, "incorrect passphrase") {
+		t.Fatal("unlock help lost the full diagnostic")
+	}
+	f.app.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	job, secret, _ = privacySessionSubmit(t, f, " exact correct secret ")
 	f.app.Update(first)
 	if f.app.privacy.job != job || f.app.privacy.prompt == nil {

@@ -23,8 +23,8 @@ func (a *App) unlockTitle() string {
 }
 
 func (a *App) unlockExitLabel() string {
-	if a.privacy.unlockExitLabel != "" {
-		return a.privacy.unlockExitLabel
+	if a.privacy.standaloneUnlock {
+		return "cancel"
 	}
 	return "return"
 }
@@ -69,11 +69,11 @@ func (a *App) unlockLayout() (bodyText, footerText string, minimumHeight int) {
 		fieldWidth := max(1, min(48, width-4))
 		p.prompt.Width = max(1, fieldWidth-lipgloss.Width(p.prompt.Prompt)-1)
 		body = []string{"", "  " + palette.Title.Render("Enter your passphrase"), "", "  " + p.prompt.View()}
-		if p.promptErr != "" {
-			message := p.promptErr
-			if strings.HasPrefix(message, "Unlock failed:") {
-				message = "Unlock failed. Try again; F1 shows details."
-			}
+		message := p.promptErr
+		if message == "" && p.unlockFailure != "" {
+			message = "Unlock failed. Try again; F1 shows details."
+		}
+		if message != "" {
 			body = append(body, "", lipgloss.NewStyle().PaddingLeft(2).Render(palette.ErrorMessage.Render(ansi.Wrap(safeMarkdownDisplay(message), max(1, width-4), ""))))
 		} else {
 			body = append(body, "", lipgloss.NewStyle().PaddingLeft(2).Render(palette.MutedText.Render(wrap("Unlock lasts until you lock or close SP."))))
@@ -114,7 +114,7 @@ func (e *privateEditor) writerView() string {
 	canvasHeight := e.height - viewHeaderRows - viewHeight(meta) - viewHeight(footer)
 	e.input.SetWidth(max(1, e.width-4))
 	e.input.SetHeight(canvasHeight)
-	caption := e.savePolicy
+	caption := e.saveCaption
 	if caption == "" {
 		caption = "Draft in memory"
 	}
@@ -133,10 +133,9 @@ func (e *privateEditor) writerView() string {
 // Full details stay on the editor and in F1. The normal page shows a concise
 // outcome and next action without pretending failure means rollback or erasure.
 func (e *privateEditor) outcomeSummary() string {
-	lower := strings.ToLower(e.status)
 	newerDraft := e.unconfirmed && e.input.Value() != e.original
 	switch {
-	case strings.Contains(lower, "recovery failed"), strings.HasPrefix(lower, "cannot lock:"):
+	case e.noticeKind == writerRecoveryFailed:
 		if newerDraft {
 			return "Earlier save published; newer draft not saved. Durability unconfirmed; recovery failed. Keep this editor open. F1: details."
 		}
@@ -152,15 +151,15 @@ func (e *privateEditor) outcomeSummary() string {
 		return "Unsaved changes. Ctrl+S saves; Esc again leaves with encrypted recovery."
 	case newerDraft:
 		return "Earlier save published; newer draft not saved. Durability unconfirmed. Ctrl+S: save · F1: details."
-	case e.unconfirmed && e.status != "":
+	case e.unconfirmed:
 		return "Saved, but durability is unconfirmed. Ctrl+S: retry · F1: details."
 	case e.conflicted:
 		return "Not saved — saved text changed. F2: compare · F1: details."
-	case strings.HasPrefix(e.status, "Save failed:"):
+	case e.noticeKind == writerSaveFailed:
 		return "Not saved — draft retained. Ctrl+S: retry · F1: details."
-	case strings.HasPrefix(e.status, "Recovery:"):
+	case e.noticeKind == writerRecoveryReview:
 		return "Saving replaces this note; shared updates and the recovery file are retained."
-	case strings.HasPrefix(e.status, "Reloaded saved text;"):
+	case e.noticeKind == writerReloaded:
 		return "Saved text reloaded; earlier draft kept in encrypted recovery. F1: details."
 	default:
 		return e.status
