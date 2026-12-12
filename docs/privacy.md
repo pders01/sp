@@ -379,8 +379,9 @@ resistance or hide when or how much you write.
 ## Edit failures, recovery, and backups
 
 Graceful SIGINT/SIGTERM attempts draft recovery before standalone writer
-shutdown and reports interruption, not successful saving. On the current branch
-this also applies to the built-in writer opened from the notebook or calendar.
+shutdown and reports interruption, not successful saving. This also applies
+to the built-in writer opened from the notebook or calendar. Once the writer
+has sealed the draft and exited, terminal cleanup does not seal another copy.
 If recovery fails, the writer remains usable and handles later signals so recovery
 or explicit save can be retried. This cannot recover from SIGKILL, a lost process,
 or a fatal terminal/runtime failure; keep backups.
@@ -412,7 +413,10 @@ The writer persistently shows **Saving encrypted** or **Saving as plaintext**
 for its save policy. Concise outcomes distinguish saved, unchanged, cancelled,
 not saved, and published-but-durability-unconfirmed; F1 retains full details.
 An unconfirmed publication is not a rollback or proof that subsequent edits
-were saved: newer edits are explicitly marked unsaved.
+were saved: newer edits are explicitly marked unsaved. Retrying the same text
+still attempts a write. Seeing that text again in a comparison does not confirm
+durability. If recovery reports a path but cannot confirm durability, SP reports
+the path and keeps the live draft for retry.
 
 For a private save conflict, repeated Ctrl+S attempts are blocked until review.
 Press **F2** to compare the current saved text with the in-memory draft. Select
@@ -431,6 +435,9 @@ opens a fresh editor buffer and a successful editor return attempts replacement.
 The old failed buffer remains intact. Missing/nonregular buffers cannot authorize
 a draft replacement; saved text can still be reloaded. No listed path is opened
 automatically, and no automatic merging or plaintext fallback is introduced.
+External edits require a plaintext store at publication as well as at startup.
+If privacy is enabled while editing, the save is refused. The existing external
+buffer remains **plaintext**; protect it until you have recovered your work.
 
 An encrypted recovery file is not a successful note save, automatic merge, or
 permanent backup. Preserve it with the associated global metadata and resolve

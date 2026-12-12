@@ -12,6 +12,8 @@
   orphaned ciphertext and incomplete migrations when changing archive reads.
 - `internal/notebook` owns the saved-day index. It accepts snapshots, not
   managers, keys or terminal models. Calendar and notebook share this index.
+- `internal/editstate` defines how a save changes the comparison baseline
+  and what counts as a confirmed recovery. It holds no editor, keys or manager.
 - `internal/tui` owns terminal interactions and display state. `App.Update`
   handles literal input before shortcuts, gives both views each resize once,
   and routes privacy-session messages before the chooser and writer. The
@@ -35,16 +37,44 @@ files of these editor packages, including platform-specific files. It does
 not check transitive dependencies or authorize an editor to receive plaintext.
 See the [privacy guide](privacy.md) for user-facing guarantees.
 
-Preserve these distinctions when sharing behavior between editors:
+### Save and recovery decisions
 
-- A conflict is not permission to overwrite the latest revision. Review the
-  new baseline before replacing it. A prepared private save must not survive
-  a change of authenticated key generation.
-- `ErrDurabilityUnconfirmed` means publication happened. Advance the baseline
-  to the published text; keep the warning and distinguish later edits from it.
-- Recovery can use a public recipient after relocking. A failed recovery must
-  not discard a live draft. Keep a published artifact path even when directory
-  sync fails.
+`editstate.Baseline` holds the exact reviewed or published text. It may be
+private: never log it. `Save` uses the caller's checked publisher and returns
+the outcome of **one attempt**, not the history of the session.
+
+| Outcome | Baseline | Caller action |
+| --- | --- | --- |
+| Unchanged | Unchanged, confirmed | No store call |
+| Rejected or conflict | Keep text and any earlier warning | Retain draft; do not overwrite a conflicting revision |
+| Saved | Advance to draft, confirmed | Update views; editor may continue or finish |
+| Saved, durability unconfirmed | Advance to draft, unconfirmed | Update views **and** retain draft for retry or recovery |
+
+`ErrDurabilityUnconfirmed` means publication happened. An explicit retry
+of identical bytes must still write. Reviewing those same bytes does not
+confirm durability; reviewing different text does not transfer the warning
+to that text. A review is not itself a save.
+
+The caller still owns the draft and the authority to publish it:
+
+- `internal/tui/private_writer.go` owns the in-memory buffer and conflict
+  review. `privacy.go` owns viewer sessions; `private_standalone.go` owns the
+  standalone terminal and signal lifecycle.
+- `internal/privateedit` serializes embedded operations, checks frozen
+  snapshots and uses a generation-bound publisher. A change of authenticated
+  key generation invalidates a prepared save. Its result records **prior**
+  publication even if a later retry or cleanup fails.
+- `cmd/sp/external_edit.go` binds external saves to plaintext. A one-shot
+  edit checks the exact original record revision. Inline editing compares
+  reviewed Markdown, preserving newer shared updates, then checks the loaded
+  revision at publication. The TUI retains failed buffers and uses a fresh
+  buffer for review retries.
+
+Encrypted recovery is separate from note publication. A public recipient can
+still seal a draft after relock. `editstate.Recovery` requires a nonempty
+artifact path **and** no error. Report a published path even when directory
+sync fails, but keep the live draft. A successful shutdown handoff releases
+ownership so deferred cleanup cannot seal the same draft again.
 
 ## Viewer state and archive cost
 
