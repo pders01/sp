@@ -436,8 +436,7 @@ func (m *model) next() tea.Cmd {
 		if m.actionKind == "save" || m.actionKind == "finish" {
 			return m.start(m.actionKind, Input{})
 		}
-		r := m.editor.Retained()
-		if r.Editor.Mirror.Text != r.Baseline || r.Result.DurabilityUnconfirmed {
+		if m.editor.Retained().NeedsConfirmation() {
 			m.phase = "confirm"
 			m.status = "Recover encrypted draft and close? [y/n]"
 			return nil

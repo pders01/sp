@@ -227,6 +227,26 @@ func TestUnconfirmedPublicationAdvancesBaselineAndRetainsChild(t *testing.T) {
 	}
 }
 
+func TestRejectedRetryKeepsPriorPublicationAndRequiresRecovery(t *testing.T) {
+	w, e, s := model(t)
+	s.saveErrs = []error{scratchpad.ErrDurabilityUnconfirmed, scratchpad.ErrConflict}
+	if _, err := w.Finish(context.Background()); !errors.Is(err, scratchpad.ErrDurabilityUnconfirmed) {
+		t.Fatal("missing uncertain publication")
+	}
+	result, err := w.Finish(context.Background())
+	r := w.Retained()
+	if !errors.Is(err, scratchpad.ErrConflict) || !result.Published || !result.DurabilityUnconfirmed ||
+		r.Baseline != privateCanary || !r.NeedsConfirmation() || e.closes != 0 {
+		t.Fatal("rejected retry hid prior publication or released the editor")
+	}
+	if _, err = w.Cancel(context.Background(), false); !errors.Is(err, ErrConfirmationRequired) {
+		t.Fatal("durability uncertainty no longer required consent")
+	}
+	if _, err = w.Cancel(context.Background(), true); err != nil || len(s.recoveries) != 1 || s.recoveries[0] != privateCanary || len(s.saves) != 2 {
+		t.Fatal("cancellation did not recover the frozen draft exactly once")
+	}
+}
+
 func TestUnconfirmedPublicationCancelStillRequiresRecovery(t *testing.T) {
 	w, e, s := model(t)
 	s.saveErrs = []error{scratchpad.ErrDurabilityUnconfirmed}

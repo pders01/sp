@@ -20,7 +20,7 @@ func TestEditorPackageBoundaries(t *testing.T) {
 		"editorcore":    nil,
 		"editorsandbox": nil,
 		"embeddedvim":   {"internal/editorcore"},
-		"privateedit":   {"internal/editorcore", "internal/editorsandbox", "internal/scratchpad"},
+		"privateedit":   {"internal/editorcore", "internal/editorsandbox", "internal/editstate", "internal/scratchpad"},
 		"editorterminal": {
 			"internal/editorcore", "internal/editorsandbox", "internal/privateedit",
 			"internal/scratchpad", "internal/tui", // Shared terminal transport.

@@ -6,13 +6,13 @@ import (
 	"sync"
 
 	"github.com/pders01/sp/internal/editorcore"
-	"github.com/pders01/sp/internal/scratchpad"
+	"github.com/pders01/sp/internal/editstate"
 )
 
 var (
 	ErrConfirmationRequired = errors.New("privateedit: explicit cancellation/loss consent required")
 	ErrFinalized            = errors.New("privateedit: session already finalized")
-	ErrRecoveryReceipt      = errors.New("privateedit: recovery returned no publication receipt")
+	ErrRecoveryReceipt      = editstate.ErrRecoveryReceipt
 	ErrNoKnownFailure       = errors.New("privateedit: resolve/freeze a healthy session instead")
 	ErrIdentity             = errors.New("privateedit: snapshot does not belong to this session")
 )
@@ -55,6 +55,13 @@ type Retention struct {
 	OpenErr  error
 }
 
+// NeedsConfirmation includes uncertain editor state as well as a known
+// pending draft. A caller cannot infer consent from a clean mirror alone.
+func (r Retention) NeedsConfirmation() bool {
+	b := editstate.Baseline{Text: r.Baseline, Unconfirmed: r.Result.DurabilityUnconfirmed}
+	return r.Editor.LatestUnknown || r.Editor.Candidate != nil || b.Pending(r.Editor.Mirror.Text)
+}
+
 type editor = editorcore.Document
 
 type store interface {
@@ -74,7 +81,7 @@ type Workflow struct {
 	store       store
 	date        string
 	generation  string
-	baseline    string
+	baseline    editstate.Baseline
 	frozen      *editorcore.Snapshot
 	result      Result
 	sealed      []sealed
@@ -85,7 +92,7 @@ type Workflow struct {
 func newWorkflow(e editor, s store, baseline string) *Workflow {
 	r := e.Retained()
 	return &Workflow{gate: make(chan struct{}, 1), editor: e, store: s,
-		date: r.Mirror.DocumentID, generation: r.Mirror.SessionID, baseline: baseline,
+		date: r.Mirror.DocumentID, generation: r.Mirror.SessionID, baseline: editstate.Baseline{Text: baseline},
 		result: Result{Disposition: Active, Closed: r.Closed}}
 }
 
@@ -109,8 +116,7 @@ func (w *Workflow) enter(ctx context.Context) (func(), error) {
 // failure/close; this does not promise that an unknown mirror is the latest text.
 func (w *Workflow) Retained() Retention {
 	w.mu.Lock()
-	r := Retention{Baseline: w.baseline, Result: w.result, OpenErr: w.openErr}
-	r.Result.Recoveries = append([]RecoveryArtifact(nil), w.result.Recoveries...)
+	r := Retention{Baseline: w.baseline.Text, Result: w.outcomeLocked(), OpenErr: w.openErr}
 	w.mu.Unlock()
 	r.Editor = w.editor.Retained()
 	r.Result.Closed = r.Editor.Closed
@@ -120,7 +126,14 @@ func (w *Workflow) Retained() Retention {
 func (w *Workflow) outcome() Result {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	return w.outcomeLocked()
+}
+
+// Keep the comparison text and its durability flag in one place. Expose
+// the flag, but never the private text, through the public operation result.
+func (w *Workflow) outcomeLocked() Result {
 	r := w.result
+	r.DurabilityUnconfirmed = w.baseline.Unconfirmed
 	r.Recoveries = append([]RecoveryArtifact(nil), r.Recoveries...)
 	return r
 }
@@ -270,26 +283,24 @@ func (w *Workflow) checkpoint(ctx context.Context, snapshot editorcore.Snapshot)
 // cannot roll those facts back. Unconfirmed publication requires explicit retry.
 func (w *Workflow) publish(ctx context.Context, snapshot editorcore.Snapshot) error {
 	w.mu.Lock()
-	baseline, unconfirmed := w.baseline, w.result.DurabilityUnconfirmed
+	baseline := w.baseline
 	w.mu.Unlock()
-	if snapshot.Text != baseline || unconfirmed {
-		if contextErr := ctx.Err(); contextErr != nil {
-			return failure("save", contextErr)
+	// The gate serializes writers. Do not hold mu over a store call: observers
+	// can still inspect the last settled baseline while publication is blocked.
+	outcome, err := baseline.Save(snapshot.Text, func(original, content string) error {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		// Store locks are not cancellable: own the call until it settles.
-		saveErr := w.store.save(baseline, snapshot.Text)
-		if saveErr == nil || errors.Is(saveErr, scratchpad.ErrDurabilityUnconfirmed) {
-			w.mu.Lock()
-			w.baseline = snapshot.Text
-			w.result.Published = true
-			w.result.DurabilityUnconfirmed = saveErr != nil
-			w.mu.Unlock()
-		}
-		if saveErr != nil {
-			return failure("save", saveErr)
-		}
+		return w.store.save(original, content)
+	})
+	if outcome.Published() {
+		w.mu.Lock()
+		w.baseline = baseline
+		w.result.Published = true
+		w.mu.Unlock()
 	}
-	return nil
+	return failure("save", err)
 }
 
 // Cancel seals changed or durability-unconfirmed text before releasing the
@@ -303,21 +314,15 @@ func (w *Workflow) Cancel(ctx context.Context, consent bool) (Result, error) {
 	if done, terminalErr := w.terminal(Cancelled); done {
 		return w.outcome(), terminalErr
 	}
-	if !consent {
-		r := w.editor.Retained()
-		w.mu.Lock()
-		needsConsent := r.LatestUnknown || r.Candidate != nil || r.Mirror.Text != w.baseline || w.result.DurabilityUnconfirmed
-		w.mu.Unlock()
-		if needsConsent {
-			return w.outcome(), ErrConfirmationRequired
-		}
+	if !consent && w.Retained().NeedsConfirmation() {
+		return w.outcome(), ErrConfirmationRequired
 	}
 	snapshot, err := w.freeze(ctx)
 	if err != nil {
 		return w.outcome(), failure("freeze", err)
 	}
 	w.mu.Lock()
-	needsRecovery := snapshot.Text != w.baseline || w.result.DurabilityUnconfirmed
+	needsRecovery := w.baseline.Pending(snapshot.Text)
 	w.mu.Unlock()
 	if needsRecovery {
 		if !consent {
@@ -339,21 +344,15 @@ func (w *Workflow) seal(ctx context.Context, kind string, snapshot editorcore.Sn
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	path, err := w.store.recover(snapshot.Text)
-	if path != "" {
-		artifact := RecoveryArtifact{Kind: kind, Revision: snapshot.Revision, Path: path, Durable: err == nil}
+	receipt, err := editstate.Recovery(w.store.recover(snapshot.Text))
+	if receipt.Path != "" {
+		artifact := RecoveryArtifact{Kind: kind, Revision: snapshot.Revision, Path: receipt.Path, Durable: receipt.Durable}
 		w.sealed = append(w.sealed, sealed{snapshot: snapshot, artifact: artifact})
 		w.mu.Lock()
 		w.result.Recoveries = append(w.result.Recoveries, artifact)
 		w.mu.Unlock()
 	}
-	if err != nil {
-		return err
-	}
-	if path == "" {
-		return ErrRecoveryReceipt
-	}
-	return nil
+	return err
 }
 
 func (w *Workflow) close(ctx context.Context, intent Disposition, snapshot editorcore.Snapshot) (Result, error) {
