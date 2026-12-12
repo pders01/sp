@@ -163,7 +163,7 @@ func runApp(mgr *scratchpad.Manager, ed *editor.Editor, icons tui.IconSet, cfg *
 	if private {
 		app.SetPrivacy(makePrivacyHooks(mgr))
 	} else {
-		save, load := makeSaver(mgr), makeLoader(mgr)
+		save, load := makeExternalSaver(mgr), makeLoader(mgr)
 		if ed == nil {
 			cal.SetEditorProvider(editor.NewEditor, save, load)
 			nb.SetEditorProvider(editor.NewEditor, save, load)
@@ -221,20 +221,6 @@ func runApp(mgr *scratchpad.Manager, ed *editor.Editor, icons tui.IconSet, cfg *
 		return editAndSave(mgr, ed, d)
 	}
 	return nil
-}
-
-func makeSaver(mgr *scratchpad.Manager) tui.Saver {
-	return func(date, original, content string) error {
-		sp, err := mgr.GetByDate(date)
-		if err != nil {
-			return err
-		}
-		if sp.Content != original {
-			return fmt.Errorf("%w: %s; reload before retrying", scratchpad.ErrConflict, date)
-		}
-		sp.Content = content
-		return mgr.Save(sp)
-	}
 }
 
 func makeLoader(mgr *scratchpad.Manager) func(string) (string, error) {
@@ -310,55 +296,4 @@ func makeTemplateApplier(mgr *scratchpad.Manager, definitions []templates.Defini
 		}
 		return tui.TemplateApplyResult{Content: sp.Content, Applied: sp.AppliedTemplates, Published: err != nil}, err
 	}
-}
-
-// editAndSave opens the picked date (or today, when empty) in $EDITOR
-// and persists changes when the user actually edited something. Used
-// for the bare `sp` flow and as a fallback when the TUI couldn't wire
-// the editor inline.
-func editAndSave(mgr *scratchpad.Manager, ed *editor.Editor, pickedDate string) error {
-	private, err := mgr.PrivacyEnabled()
-	if err != nil {
-		return err
-	}
-	if private {
-		return fmt.Errorf("private notes require the built-in in-memory editor")
-	}
-	var sp *scratchpad.Scratchpad
-	if pickedDate == "" {
-		sp, err = mgr.GetToday()
-	} else {
-		sp, err = mgr.GetByDate(pickedDate)
-	}
-	if err != nil {
-		return fmt.Errorf("failed to load scratchpad: %w", err)
-	}
-
-	cmd, path, cleanup, err := ed.Prepare(sp.Content)
-	if err != nil {
-		return fmt.Errorf("failed to prepare editor: %w", err)
-	}
-	if indexErr := mgr.RecordBufferRecovery(sp.Date, path); indexErr != nil {
-		fmt.Fprintf(os.Stderr, "sp: could not index active editor buffer %q: %v; keep this path if interrupted\n", path, indexErr)
-	}
-	newContent, err := ed.RunPrepared(cmd, path)
-	if err != nil {
-		return recordRetainedBuffer(mgr, sp.Date, path, fmt.Errorf("failed to edit scratchpad: %w; buffer path: %s", err, path))
-	}
-
-	if newContent != sp.Content {
-		sp.Content = newContent
-		if err := mgr.Save(sp); err != nil {
-			if errors.Is(err, scratchpad.ErrDurabilityUnconfirmed) {
-				return recordRetainedBuffer(mgr, sp.Date, path, fmt.Errorf("scratchpad saved, but durability is unconfirmed: %w; buffer path: %s", err, path))
-			}
-			return recordRetainedBuffer(mgr, sp.Date, path, fmt.Errorf("failed to save scratchpad: %w; buffer path: %s", err, path))
-		}
-		fmt.Println("Scratchpad saved!")
-	}
-	cleanup()
-	if indexErr := mgr.ForgetBufferRecovery(sp.Date, path); indexErr != nil {
-		fmt.Fprintf(os.Stderr, "sp: could not remove stale editor buffer reference %q: %v\n", path, indexErr)
-	}
-	return nil
 }

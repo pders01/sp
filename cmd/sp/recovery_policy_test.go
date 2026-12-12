@@ -21,6 +21,7 @@ func TestRecoverySavePolicyTracksEnabledAndDisabledStore(t *testing.T) {
 	if got, err := recoverySavePolicy(mgr); err != nil || got != savePlaintext || got.caption() != "Saving as plaintext" {
 		t.Fatalf("legacy policy %v %v", got, err)
 	}
+	externalSave := makeExternalSaver(mgr)
 	secret := []byte("synthetic recovery policy passphrase")
 	defer clear(secret)
 	if err := mgr.EnablePrivacy(secret); err != nil {
@@ -28,6 +29,9 @@ func TestRecoverySavePolicyTracksEnabledAndDisabledStore(t *testing.T) {
 	}
 	if got, err := recoverySavePolicy(mgr); err != nil || got != saveEncrypted || got.caption() != "Saving encrypted" {
 		t.Fatalf("enabled policy %v %v", got, err)
+	}
+	if err := externalSave("2026-01-01", "", "stale external draft"); !errors.Is(err, scratchpad.ErrPrivacyPolicyChanged) {
+		t.Fatalf("external editor followed changed store policy: %v", err)
 	}
 	privateSave := makePrivacyHooks(mgr).Save
 	privateTemplates := makeTemplateApplier(mgr, []templates.Definition{{ID: "one", Name: "One", File: filepath.Join(t.TempDir(), "must-not-read.md")}}, true)
