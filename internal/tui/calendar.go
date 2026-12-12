@@ -371,7 +371,46 @@ func (c *Calendar) View() (view string) {
 		blocks = append(blocks, legend)
 	}
 	blocks = append(blocks, footer)
-	return fitView(lipgloss.JoinVertical(lipgloss.Left, blocks...), c.width, c.height)
+	frame := lipgloss.JoinVertical(lipgloss.Left, blocks...)
+	if year {
+		return frame
+	}
+	lines := strings.Split(frame, "\n")
+	for i, line := range lines {
+		lines[i] = fitMonthRow(line, c.width)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// A soft wrap scrolls the whole frame, but Bubble Tea only repaints changed
+// rows on the next keypress. Drop layout padding (Tea clears the line end)
+// and budget for terminals that display a joined glyph as separate runes.
+func fitMonthRow(line string, width int) string {
+	columns, keep := 0, 0
+	for rest := line; len(rest) > 0; {
+		cluster, cells, n, _ := ansi.DecodeSequence(rest, ansi.NormalState, nil)
+		rest = rest[n:]
+		if cells == 0 { // Styling does not consume columns.
+			continue
+		}
+		physical := cells
+		if len(cluster) > 1 {
+			separate := 0
+			for _, r := range cluster {
+				separate += ansi.StringWidth(string(r))
+			}
+			physical = max(cells, separate)
+		}
+		width -= physical
+		if width < 0 {
+			break
+		}
+		columns += cells
+		if cluster != " " {
+			keep = columns
+		}
+	}
+	return ansi.Truncate(line, keep, "")
 }
 
 func (c *Calendar) focusLine() string {
