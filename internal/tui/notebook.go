@@ -432,6 +432,8 @@ func (n *Notebook) updateViewportContent() {
 	day := n.days.Day(date)
 	page := PrivatePage{HasPrivate: day.HasPrivate, LoadError: day.PersonalError}
 	switch {
+	case n.days.NeedsPlaintext(date) && page.LoadError == "":
+		page.LoadError = "not loaded"
 	case !n.privacyEnabled:
 		page.Private = n.days.Plaintext(date)
 	case n.document.date == date:

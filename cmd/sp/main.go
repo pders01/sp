@@ -172,7 +172,7 @@ func runApp(mgr *scratchpad.Manager, ed *editor.Editor, icons tui.IconSet, cfg *
 			cal.SetEditor(ed, save, load)
 			nb.SetEditor(ed, save, load)
 		}
-		app.SetSharedInspector(makeSharedInspector(mgr))
+		app.SetPlaintextSource(makeSharedInspector(mgr), makePlaintextLoader(mgr))
 	}
 	app.SetTemplateResolver(func() error {
 		definitions, err := templateDefinitions(cfg)
@@ -312,6 +312,24 @@ func makeTemplateApplier(mgr *scratchpad.Manager, definitions []templates.Defini
 	}
 }
 
+func makePlaintextLoader(mgr *scratchpad.Manager) func(string) (notebook.PlaintextPage, error) {
+	return func(date string) (notebook.PlaintextPage, error) {
+		note, err := mgr.GetByDate(date)
+		if err != nil {
+			return notebook.PlaintextPage{}, err
+		}
+		shared := note.SharedSnapshot()
+		if shared.HasPrivate && !shared.Legacy {
+			// Never project an encrypted revision into a plaintext viewer,
+			// even if the manager happens to have an unlocked key.
+			return notebook.PlaintextPage{}, scratchpad.ErrPrivacyPolicyChanged
+		}
+		return notebook.PlaintextPage{
+			PublicPage: publicPage(shared), Text: note.Content, Applied: note.AppliedTemplates,
+		}, nil
+	}
+}
+
 // loadAll builds one saved-day snapshot. Never open personal documents
 // for protected archive previews, even when the session is unlocked.
 func loadAll(mgr *scratchpad.Manager) (*notebook.Index, map[string][]string, error) {
@@ -337,24 +355,21 @@ func loadAll(mgr *scratchpad.Manager) (*notebook.Index, map[string][]string, err
 		}
 		return days, applied, nil
 	}
+	load := makePlaintextLoader(mgr)
 	for _, date := range dates {
-		note, loadErr := mgr.GetByDate(date)
+		page, loadErr := load(date)
 		if loadErr != nil {
+			if errors.Is(loadErr, scratchpad.ErrPrivacyPolicyChanged) {
+				return nil, nil, loadErr
+			}
 			// A diagnostic is neither preview Markdown nor an editor baseline.
 			days.PersonalFailure(date)
 			days.Inspect(date, tui.PublicPage{}, loadErr)
 			continue
 		}
-		shared := note.SharedSnapshot()
-		if shared.HasPrivate && !shared.Legacy {
-			// A policy transition during startup must not seed a plaintext
-			// viewer from an encrypted revision, even if a key is available.
-			return nil, nil, scratchpad.ErrPrivacyPolicyChanged
-		}
-		days.Inspect(date, publicPage(shared), nil)
-		if shared.HasPrivate {
-			days.SetPlaintext(date, note.Content)
-			applied[date] = append([]string(nil), note.AppliedTemplates...)
+		days.ReplacePlaintext(date, page)
+		if len(page.Applied) != 0 {
+			applied[date] = page.Applied
 		}
 	}
 	return days, applied, nil

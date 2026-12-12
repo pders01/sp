@@ -439,7 +439,7 @@ func designCaptureApp(t *testing.T, scene designCaptureScene, theme string, size
 		}
 		switch scene.id {
 		case "templates-applied":
-			app.setPrivateApplied(designCaptureDate, []string{"daily"})
+			app.setApplied(designCaptureDate, []string{"daily"})
 		case "templates-retry", "templates-applying", "templates-cancelling":
 			done := make(chan struct{})
 			close(done)

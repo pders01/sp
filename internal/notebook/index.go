@@ -12,6 +12,14 @@ type PublicPage struct {
 	Shared     string
 }
 
+// PlaintextPage carries both areas of one revision. The index never stores
+// template history or accepts these snapshots after protection.
+type PlaintextPage struct {
+	PublicPage
+	Text    string
+	Applied []string
+}
+
 // Day is a snapshot, not an editable document. A public inspection and a
 // personal load can fail independently. Neither failure means "no note".
 type Day struct {
@@ -107,6 +115,18 @@ func (x *Index) PersonalFailure(date string) {
 	x.days[date] = d
 }
 
+// ReplacePlaintext handles a complete read, including a concurrent deletion
+// or a shared-only record. Neither should create a personal document.
+func (x *Index) ReplacePlaintext(date string, page PlaintextPage) {
+	if x.Protected() {
+		return
+	}
+	x.Inspect(date, page.PublicPage, nil)
+	if page.HasPrivate {
+		x.SetPlaintext(date, page.Text)
+	}
+}
+
 func (x *Index) SetPlaintext(date, text string) {
 	if x.Protected() {
 		return
@@ -116,6 +136,13 @@ func (x *Index) SetPlaintext(date, text string) {
 }
 
 func (x *Index) Plaintext(date string) string { return x.personal[date] }
+
+// NeedsPlaintext distinguishes a newly discovered personal note (or a failed
+// read) from a saved empty document. A public inspection never reads the body.
+func (x *Index) NeedsPlaintext(date string) bool {
+	_, loaded := x.personal[date]
+	return !x.Protected() && x.days[date].HasPrivate && !loaded
+}
 
 // Preview derives the calendar projection instead of keeping a second copy.
 // Shared text is never a fallback for an editable personal document.

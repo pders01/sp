@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -88,6 +89,72 @@ func TestProtectDoesNotReinterpretPlaintextAsShared(t *testing.T) {
 		t.Fatal("switching modes reused plaintext as shared or personal display text")
 	}
 	assertIndexExcludes(t, app, "PRIVATE_PLAINTEXT")
+}
+
+func TestPublicDiscoveryLoadsPersonalTextOnlyOnReaderEntry(t *testing.T) {
+	const date, earlier = "2026-03-01", "2026-02-28"
+	app := workflowApp(t, ModeCalendar, map[string]string{earlier: "older"})
+	app.cal.SetCursor(earlier)
+	public := PublicPage{HasPrivate: true, Shared: "shared update"}
+	loads := 0
+	app.SetPlaintextSource(func(d string) (PublicPage, error) {
+		if d == earlier {
+			return PublicPage{HasPrivate: true}, nil
+		}
+		return public, nil
+	}, func(d string) (notebook.PlaintextPage, error) {
+		loads++
+		if d != date || app.mode != ModeNotebook || app.nb.sharedActive() {
+			t.Fatal("personal read outside the selected notebook page")
+		}
+		if loads == 1 {
+			return notebook.PlaintextPage{}, errors.New("synthetic load failure")
+		}
+		return notebook.PlaintextPage{PublicPage: public, Text: "new personal note", Applied: []string{"work"}}, nil
+	})
+	app.Update(tea.KeyMsg{Type: tea.KeyRight})
+	if loads != 0 || !app.cal.HasData(date) || app.nb.GetCurrentPage() != earlier || len(app.nb.pages) != 2 {
+		t.Fatal("discovery opened a note, moved the reader or missed the new date")
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if loads != 1 || !strings.Contains(app.View(), "Personal note unavailable") || app.nb.viewportReady {
+		t.Fatal("failed personal read was mistaken for a saved empty note")
+	}
+	app.Update(privacyKey("c"))
+	if loads != 1 || !strings.Contains(app.View(), "shared update") {
+		t.Fatal("personal failure prevented independent public inspection")
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if loads != 2 || !strings.Contains(app.View(), "new personal note") || !app.templateApplied(date, "work") {
+		t.Fatal("explicit return did not recover the personal snapshot")
+	}
+	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	public = PublicPage{}
+	app.Update(tea.KeyMsg{Type: tea.KeyLeft})
+	app.Update(tea.KeyMsg{Type: tea.KeyRight})
+	if app.cal.HasData(date) || app.days.Plaintext(date) != "" || app.nb.sharedText(date) != "" || strings.Contains(app.View(), "new personal note") {
+		t.Fatal("deleted record left stale text or a saved marker")
+	}
+}
+
+func TestSharedOnlyEditorLoadAndConcurrentRemovalDoNotPublish(t *testing.T) {
+	const date = "2026-03-01"
+	app := testViewer([]string{date}, ModeNotebook)
+	defer app.Close()
+	app.days.Inspect(date, PublicPage{Shared: "public only"}, nil)
+	app.noteLoaded(date, "")
+	if app.days.Day(date).HasPrivate || app.days.Preview(date) != "public only" {
+		t.Fatal("an unchanged empty editor manufactured a personal note")
+	}
+	app.SetPlaintextSource(func(string) (PublicPage, error) {
+		return PublicPage{HasPrivate: true}, nil
+	}, func(string) (notebook.PlaintextPage, error) {
+		return notebook.PlaintextPage{}, nil // Removed between inspection and read.
+	})
+	app.drillToNotebook(date)
+	if app.cal.HasData(date) || !strings.Contains(app.View(), "No personal note") {
+		t.Fatal("a missing personal snapshot became an empty saved day")
+	}
 }
 
 func assertIndexExcludes(t *testing.T, app *App, canary string) {

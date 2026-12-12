@@ -28,6 +28,7 @@ const (
 // re-init flicker between views.
 type App struct {
 	days             *notebook.Index
+	loadPlaintext    func(string) (notebook.PlaintextPage, error)
 	cal              *Calendar
 	nb               *Notebook
 	mode             AppMode
@@ -73,7 +74,9 @@ func newAppAt(days *notebook.Index, mode AppMode, today string) *App {
 	cal.onLoad, nb.onLoad = app.noteLoaded, app.noteLoaded
 	cal.onRecovery, nb.onRecovery = app.trackRecovery, app.trackRecovery
 	cal.onConsumed, nb.onConsumed = app.consumedRecovery, app.consumedRecovery
-	nb.theme.SetPref(cal.theme.Pref())
+	if !days.Protected() && mode == ModeNotebook {
+		nb.updateViewportContent()
+	}
 	return app
 }
 
@@ -102,10 +105,11 @@ func (a *App) noteLoaded(date, content string) {
 	}
 }
 
-// SetSharedInspector lets plaintext viewers refresh public updates without
-// opening the personal note. Privacy mode installs its own inspector.
-func (a *App) SetSharedInspector(inspect func(string) (PublicPage, error)) {
-	a.nb.inspectShared = inspect
+// SetPlaintextSource keeps public navigation independent of personal reads.
+func (a *App) SetPlaintextSource(inspect func(string) (PublicPage, error), load func(string) (notebook.PlaintextPage, error)) {
+	if !a.days.Protected() {
+		a.nb.inspectShared, a.loadPlaintext = inspect, load
+	}
 }
 
 // Init starts the one application-wide appearance subscription. Both views
@@ -265,7 +269,28 @@ func (a *App) drillToNotebook(date string) {
 	a.nb.SetCurrentDate(date)
 	a.refreshPublicPage(date)
 	a.mode = ModeNotebook
-	a.refreshPrivatePage()
+	a.refreshReader()
+}
+
+// A public inspection can discover a new personal note or a previously
+// unreadable one. Only the personal reader may request its missing body.
+func (a *App) refreshReader() {
+	if a.privacy != nil {
+		a.refreshPrivatePage()
+		return
+	}
+	date := a.nb.GetCurrentPage()
+	if date == "" || !a.days.NeedsPlaintext(date) || a.loadPlaintext == nil {
+		return
+	}
+	page, err := a.loadPlaintext(date)
+	if err != nil {
+		a.days.PersonalFailure(date)
+	} else {
+		a.days.ReplacePlaintext(date, page)
+		a.setApplied(date, page.Applied)
+	}
+	a.nb.updateViewportContent()
 }
 
 func (a *App) updateNotebook(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -279,7 +304,7 @@ func (a *App) updateNotebook(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !a.nb.sharedActive() && (dateChanged || (wasShared && !a.nb.IsQuitting())) {
 		// Explicit return loads the selected personal day, including same-date
 		// returns where the public data may have changed while reading.
-		a.refreshPrivatePage()
+		a.refreshReader()
 	}
 
 	switch {

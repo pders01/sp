@@ -165,7 +165,7 @@ func TestSharedRefreshAfterFirstExternalAppend(t *testing.T) {
 			} else {
 				app.nb.SetPageContent(date, store.private[date])
 				app.cal.MarkDate(date, store.private[date])
-				app.SetSharedInspector(store.hooks().Inspect)
+				app.SetPlaintextSource(store.hooks().Inspect, nil)
 			}
 			app.Update(tea.KeyMsg{Type: tea.KeyEnter})
 			if app.nb.hasShared() {

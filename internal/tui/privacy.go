@@ -81,7 +81,7 @@ func (a *App) SetPrivacy(hooks PrivacyHooks) {
 	preloaded := a.privacy == nil && a.days.Protected()
 	a.days.Protect()
 	a.privacy = &privacyState{hooks: hooks}
-	a.SetSharedInspector(hooks.Inspect)
+	a.nb.inspectShared, a.loadPlaintext = hooks.Inspect, nil
 	a.installPrivacyIndicators()
 	a.nb.privacyEnabled = true
 	a.cal.privacyEnabled = true
@@ -107,9 +107,17 @@ func (a *App) refreshPublicPage(date string) {
 	if a.nb.inspectShared == nil || date == "" {
 		return
 	}
+	known := a.days.Day(date).Exists
 	page, err := a.nb.inspectShared(date)
 	a.days.Inspect(date, page, err)
+	day := a.days.Day(date)
+	if !known && day.Exists {
+		a.nb.AddPage(date)
+	}
 	if date == a.nb.GetCurrentPage() {
+		if !day.HasPrivate {
+			a.nb.document = readerDocument{}
+		}
 		a.nb.updateViewportContent()
 	}
 }
@@ -153,19 +161,9 @@ func (a *App) showPrivatePage(date string, page PrivatePage) {
 	a.nb.document = readerDocument{}
 	if !page.Locked {
 		a.nb.document = readerDocument{date: date, text: page.Private, loadError: page.LoadError}
-		a.setPrivateApplied(date, page.Applied)
+		a.setApplied(date, page.Applied)
 	}
 	a.nb.updateViewportContent()
-}
-
-func (a *App) setPrivateApplied(date string, ids []string) {
-	if a.appliedTemplates == nil {
-		a.appliedTemplates = make(map[string]map[string]bool)
-	}
-	a.appliedTemplates[date] = make(map[string]bool, len(ids))
-	for _, id := range ids {
-		a.appliedTemplates[date][id] = true
-	}
 }
 
 // RecoverPrivateEdit preserves changed text after an abnormal TUI shutdown. The
@@ -362,7 +360,7 @@ func (a *App) finishPrivateUnlock(err error) tea.Cmd {
 			a.setPrivacyStatus("Private template metadata is locked; unlock and retry templates.")
 			return nil
 		}
-		a.setPrivateApplied(templateDate, page.Applied)
+		a.setApplied(templateDate, page.Applied)
 		// Resolution stays lazy, but the date belongs to the original action,
 		// not whichever page may now be active.
 		a.openTemplateChooser()
@@ -679,7 +677,7 @@ func (a *App) updatePrivacy(msg tea.Msg) (handled bool, cmd tea.Cmd) {
 					a.setPrivacyStatus("Private template metadata is locked; unlock and retry templates.")
 					return true, nil
 				}
-				a.setPrivateApplied(a.privateDate(), page.Applied)
+				a.setApplied(a.privateDate(), page.Applied)
 			}
 		}
 	}

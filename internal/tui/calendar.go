@@ -458,13 +458,15 @@ func (c *Calendar) renderDocumentPreview(width, height int) string {
 		content = "  " + p.MutedText.Render(truncate("Entry unavailable: "+oneLine(safeMarkdownDisplay(day.PreviewError())), contentWidth))
 	case strings.TrimSpace(content) == "":
 		message := "No entry for this day."
-		if c.privacyEnabled && day.HasPrivate {
+		switch {
+		case c.privacyEnabled && day.HasPrivate:
 			message = "Private note hidden."
-		} else if day.Exists {
+		case c.days.NeedsPlaintext(date):
+			message = "Personal note available. Open to read."
+		case day.HasPrivate:
 			message = "Entry is empty."
-			if !day.HasPrivate {
-				message = "Shared-only entry; no shared content."
-			}
+		case day.Exists:
+			message = "Shared-only entry; no shared content."
 		}
 		content = "  " + p.MutedText.Render(truncate(message, contentWidth))
 	default:

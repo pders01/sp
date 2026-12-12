@@ -59,7 +59,7 @@ func BenchmarkArchive(b *testing.B) {
 					if locked {
 						app.SetPrivacy(makePrivacyHooks(mgr))
 					} else {
-						app.SetSharedInspector(makeSharedInspector(mgr))
+						app.SetPlaintextSource(makeSharedInspector(mgr), makePlaintextLoader(mgr))
 					}
 					// Use two known, populated dates, independent of today's date.
 					pair := [...]string{"2000-01-15", "2000-01-16"}

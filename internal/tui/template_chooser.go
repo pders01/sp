@@ -69,16 +69,23 @@ func newTemplateChooser(date string) *templateChooser {
 	return &templateChooser{date: date, selected: make(map[string]bool)}
 }
 
+func (a *App) setApplied(date string, ids []string) {
+	if a.appliedTemplates == nil {
+		a.appliedTemplates = make(map[string]map[string]bool)
+	}
+	a.appliedTemplates[date] = make(map[string]bool, len(ids))
+	for _, id := range ids {
+		a.appliedTemplates[date][id] = true
+	}
+}
+
 func (a *App) SetTemplates(options []DayTemplate, applied map[string][]string, apply TemplateApplier) {
 	a.templates = append([]DayTemplate(nil), options...)
 	a.cal.templatesAvailable = len(options) > 0 && apply != nil
 	a.nb.templatesAvailable = len(options) > 0 && apply != nil
 	a.appliedTemplates = make(map[string]map[string]bool, len(applied))
 	for date, ids := range applied {
-		a.appliedTemplates[date] = make(map[string]bool, len(ids))
-		for _, id := range ids {
-			a.appliedTemplates[date][id] = true
-		}
+		a.setApplied(date, ids)
 	}
 	a.applyTemplates = apply
 }
