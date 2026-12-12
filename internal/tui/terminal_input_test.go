@@ -8,27 +8,44 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/pders01/sp/internal/terminal"
 )
 
 // The harness only observes rejections and terminates synthetic streams. All
 // routing belongs to the production target.Update, through Tea's real reader.
 type terminalHarness struct {
-	target       tea.Model
-	rejected     int
-	stopOnReject bool
+	target   tea.Model
+	rejected int
+	end      chan struct{}
+	ctx      context.Context
 }
 
-func (m *terminalHarness) Init() tea.Cmd { return nil }
-func (m *terminalHarness) View() string  { return "" }
+func (m *terminalHarness) TerminalInputEnded() {
+	if m.end != nil {
+		close(m.end)
+	}
+}
+
+func (m *terminalHarness) Init() tea.Cmd {
+	if m.end == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		select {
+		case <-m.end:
+			return tea.Quit()
+		case <-m.ctx.Done():
+			return nil
+		}
+	}
+}
+func (m *terminalHarness) View() string { return "" }
 func (m *terminalHarness) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if k, ok := msg.(tea.KeyMsg); ok && k.Type == tea.KeyCtrlG {
 		return m, tea.Quit
 	}
-	if _, ok := msg.(terminalRejectedMsg); ok {
+	if _, ok := terminal.Rejection(msg); ok {
 		m.rejected++
-		if m.stopOnReject {
-			return m, tea.Quit
-		}
 	}
 	_, cmd := m.target.Update(msg)
 	return m, cmd
@@ -52,19 +69,28 @@ func runTerminalBytes(t *testing.T, target tea.Model, input string, fragment int
 	t.Helper()
 	return runTerminalReader(t, target, &fragmentedTerminalReader{[]byte(input + "\x07"), fragment}, false)
 }
-func runTerminalReader(t *testing.T, target tea.Model, source io.Reader, stopOnReject bool) *terminalHarness {
+func runTerminalReader(t *testing.T, target tea.Model, source io.Reader, quitOnEOF bool) *terminalHarness {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	r := newTerminalInput(source)
-	defer r.clear()
-	m := &terminalHarness{target: target, stopOnReject: stopOnReject}
-	_, err := tea.NewProgram(&terminalModel{model: m, input: r}, tea.WithContext(ctx), tea.WithInput(r), tea.WithFilter(r.filter), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithoutSignalHandler()).Run()
+	m := &terminalHarness{target: target, ctx: ctx}
+	if quitOnEOF {
+		m.end = make(chan struct{})
+	}
+	_, err := terminal.Replay(ctx, m, source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return m
 }
+
+// Raw fixtures intentionally include the wire framing rather than building
+// events from the decoder's private constants.
+const pasteStart = "\x1b[200~"
+const pasteEnd = "\x1b[201~"
+
+type privatePasteMsg = terminal.PasteMsg
+
 func bracket(text string) string { return pasteStart + text + pasteEnd }
 
 func TestTerminalReaderPreservesPasteBytes(t *testing.T) {
@@ -149,42 +175,6 @@ func TestTerminalReaderRejectionsAreAtomic(t *testing.T) {
 		}
 	}
 }
-func TestTerminalReaderPasteLimitBoundaries(t *testing.T) {
-	for _, length := range []int{privateInputLimit - 1, privateInputLimit, privateInputLimit + 1} {
-		payload := strings.Repeat("x", length)
-		r := newTerminalInput(strings.NewReader(bracket(payload)))
-		buffer := make([]byte, 256)
-		pastes, rejected := 0, 0
-		for {
-			n, err := r.Read(buffer)
-			if len(r.paste) > privateInputLimit {
-				t.Fatal("paste buffer exceeded its bound")
-			}
-			for range n {
-				switch msg := r.filter(nil, tea.KeyMsg{Type: tea.KeyCtrlAt}).(type) {
-				case privatePasteMsg:
-					pastes++
-					if string(msg) != payload {
-						t.Fatal("bounded chunk collection changed accepted bytes")
-					}
-				case terminalRejectedMsg:
-					rejected++
-				}
-			}
-			if err == io.EOF {
-				break
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-		r.clear()
-		if length > privateInputLimit && (pastes != 0 || rejected != 1) || length <= privateInputLimit && (pastes != 1 || rejected != 0) {
-			t.Fatalf("limit boundary %d: paste=%d rejected=%d", length, pastes, rejected)
-		}
-	}
-}
-
 func TestTerminalReaderUserNULCannotSpoofEvents(t *testing.T) {
 	e := newPrivateEditor("2026-01-01", "", nil, nil)
 	m := runTerminalBytes(t, e, "a\x00b"+bracket("c\x00d"), 1)

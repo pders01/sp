@@ -7,6 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/pders01/sp/internal/terminal"
 )
 
 type dateJumpPrompt struct {
@@ -59,7 +60,7 @@ func (p *dateJumpPrompt) update(msg tea.Msg) (date string, dismissed bool) {
 		}
 		return "", false
 	}
-	if text, ok := privatePasteText(msg); ok {
+	if text, ok := terminal.LiteralPaste(msg); ok {
 		p.insert(text)
 		return "", false
 	}

@@ -2,13 +2,13 @@ package tui
 
 import (
 	"fmt"
-	"reflect"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/pders01/sp/internal/terminal"
 	"github.com/rivo/uniseg"
 )
 
@@ -177,7 +177,7 @@ func (m privateInput) Update(msg tea.Msg) (privateInput, tea.Cmd) {
 		m.updateFind(msg)
 		return m, nil
 	}
-	if text, ok := privatePasteText(msg); ok {
+	if text, ok := terminal.LiteralPaste(msg); ok {
 		m.insert(text)
 		return m, nil
 	}
@@ -296,7 +296,7 @@ func (m privatePassphraseInput) Update(msg tea.Msg) (privatePassphraseInput, tea
 	if !ok {
 		// Only blink/focus messages reach Bubbles. Async paste is consumed
 		// and validated by updatePrivacy before this method is called.
-		if _, paste := privatePasteText(msg); !paste {
+		if _, paste := terminal.LiteralPaste(msg); !paste {
 			var cmd tea.Cmd
 			m.Model, cmd = m.Model.Update(msg)
 			m.EchoMode = textinput.EchoPassword
@@ -344,43 +344,6 @@ func (m privatePassphraseInput) Update(msg tea.Msg) (privatePassphraseInput, tea
 	}
 	m.syncMask(pos)
 	return m, nil
-}
-
-// privatePasteMsg is the internal raw asynchronous paste event, also useful to
-// supply synthetic payloads without invoking a system clipboard command.
-type privatePasteMsg string
-
-// Bubbles 0.18 calls its asynchronous clipboard result pasteMsg; newer versions
-// export PasteMsg. Recognize only that package's string message, before its
-// sanitizer can turn an invalid secret into a different one. No clipboard
-// command is ever invoked by this editor or by the unlock prompt.
-func privatePasteText(msg tea.Msg) (string, bool) {
-	// A decoded batch is literal text, never a sequence of shortcut keys.
-	// The raw adapter validates bytes before Tea can produce lossy runes;
-	// this also preserves ownership for synthetic/async decoded messages.
-	if key, ok := msg.(tea.KeyMsg); ok && key.Type == tea.KeyRunes && (key.Paste || len(key.Runes) > 1) {
-		for _, r := range key.Runes {
-			if !utf8.ValidRune(r) {
-				// Carry rejection through the literal validators, rather than
-				// letting string([]rune) silently normalize an invalid rune to
-				// U+FFFD (which is valid, distinct user input).
-				return "\xff", true
-			}
-		}
-		return string(key.Runes), true
-	}
-	if text, ok := msg.(privatePasteMsg); ok {
-		return string(text), true
-	}
-	v := reflect.ValueOf(msg)
-	if !v.IsValid() || v.Kind() != reflect.String {
-		return "", false
-	}
-	t := v.Type()
-	if t.PkgPath() == "github.com/charmbracelet/bubbles/textinput" && (t.Name() == "pasteMsg" || t.Name() == "PasteMsg") {
-		return v.String(), true
-	}
-	return "", false
 }
 
 // All document-originated terminal controls (including bidi format controls)

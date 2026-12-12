@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/pders01/sp/internal/editstate"
 	"github.com/pders01/sp/internal/scratchpad"
+	"github.com/pders01/sp/internal/terminal"
 )
 
 // editOutcome describes why the writer finished, not a save attempt.
@@ -285,7 +286,7 @@ func (e *privateEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			e.confirm = false
 		}
 	}
-	if _, pasted := privatePasteText(msg); pasted {
+	if _, pasted := terminal.LiteralPaste(msg); pasted {
 		e.confirm = false
 	}
 	var cmd tea.Cmd

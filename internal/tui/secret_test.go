@@ -3,13 +3,13 @@ package tui
 import (
 	"bytes"
 	"errors"
-	"io"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/pders01/sp/internal/terminal"
 )
 
 func secretFixture(t *testing.T) *secretScreen {
@@ -114,7 +114,7 @@ func TestSecretRejectedInputCannotSubmitOrCancelAnotherSecret(t *testing.T) {
 		privatePasteMsg("\xff"), privatePasteMsg("line\nfeed"), privatePasteMsg("\r"),
 		privatePasteMsg("tab\t"), privatePasteMsg("\x00"), privatePasteMsg("\x03"),
 		privatePasteMsg("\u2028"), privatePasteMsg("\u2029"), privatePasteMsg(strings.Repeat("é", 2049)),
-		terminalRejectedMsg{reason: "synthetic sensitive transport reason"},
+		terminal.RejectedMsg{Reason: "synthetic sensitive transport reason"},
 		tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{-1}},
 		tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a', -1}, Paste: true},
 		tea.KeyMsg{Type: tea.KeyEnter, Paste: true},
@@ -183,7 +183,7 @@ func TestSecretHelpOwnsAllKeysAndPaste(t *testing.T) {
 	for _, msg := range []tea.Msg{
 		tea.KeyMsg{Type: tea.KeyEnter}, tea.KeyMsg{Type: tea.KeyCtrlU},
 		tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}, Paste: true},
-		privatePasteMsg("q\n\x03"), terminalRejectedMsg{reason: "bad"},
+		privatePasteMsg("q\n\x03"), terminal.RejectedMsg{Reason: "bad"},
 	} {
 		s.Update(msg)
 		if s.keyHelp == nil || s.done || s.invalid || s.prompt.Value() != "synthetic hidden candidate" {
@@ -267,26 +267,10 @@ func TestSecretEditingRetainsExactSpacesAndReplacementRune(t *testing.T) {
 	clear(got)
 }
 
-// Exercise the real byte decoder/filter/model transport without a terminal,
-// OS clipboard, running Tea program, signal handler, editor, or note store.
+// Exercise production byte decoding with synthetic input and no terminal.
 func feedSecretBytes(t *testing.T, s *secretScreen, text string) {
 	t.Helper()
-	r := newTerminalInput(strings.NewReader(text))
-	defer r.clear()
-	m := &terminalModel{model: s, input: r}
-	buf := make([]byte, 256)
-	for {
-		n, err := r.Read(buf)
-		for i := 0; i < n; i++ {
-			m.Update(r.filter(s, tea.KeyMsg{Type: tea.KeyCtrlAt}))
-		}
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			t.Fatal("synthetic transport read failed")
-		}
-	}
+	runTerminalReader(t, s, strings.NewReader(text), true)
 }
 
 func TestSecretRawTransportRejectsInvalidSuffixAndLiteralControls(t *testing.T) {

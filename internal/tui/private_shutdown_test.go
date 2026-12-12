@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"errors"
-	"io"
 	"os"
 	"strings"
 	"testing"
@@ -11,6 +10,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/pders01/sp/internal/scratchpad"
+	"github.com/pders01/sp/internal/terminal"
 	"golang.org/x/term"
 )
 
@@ -41,9 +41,7 @@ func TestPrivateEditorSignalQuitRecoversBeforeExit(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			p := tea.NewProgram(e, tea.WithContext(ctx), tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithoutSignalHandler(), tea.WithFilter(newTerminalInput(nil).filter))
-			go p.Send(tea.QuitMsg{}) // Exactly the graceful SIGINT/SIGTERM message.
-			_, err := p.Run()
+			_, err := terminal.Replay(ctx, interruptedWriter{e}, strings.NewReader(""))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -170,11 +168,7 @@ func TestPrivateViewerInterruptRetriesBeforeQuitting(t *testing.T) {
 		close(signals)
 		app.waitSignal = func() tea.Msg { return <-signals }
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		input := newTerminalInput(nil)
-		program := tea.NewProgram(&terminalModel{model: app, input: input}, tea.WithContext(ctx),
-			tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(),
-			tea.WithoutSignalHandler(), tea.WithFilter(input.filter))
-		_, err := program.Run()
+		_, err := terminal.Replay(ctx, app, strings.NewReader(""))
 		cancel()
 		if !errors.Is(err, tea.ErrInterrupted) || calls != 2 || !app.IsQuitting() || app.privacy.editor != nil {
 			t.Fatalf("mode %d: recovery calls before Close=%d, exit=%v", mode, calls, err)

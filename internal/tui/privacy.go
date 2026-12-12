@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/pders01/sp/internal/scratchpad"
+	"github.com/pders01/sp/internal/terminal"
 )
 
 // PrivatePage separates display-only shared content from editable private text.
@@ -560,7 +561,7 @@ func (a *App) updatePrivacy(msg tea.Msg) (handled bool, cmd tea.Cmd) {
 				return true, nil
 			}
 		}
-		if text, ok := privatePasteText(msg); ok {
+		if text, ok := terminal.LiteralPaste(msg); ok {
 			p.insertPassphrase(text)
 			return true, nil
 		}

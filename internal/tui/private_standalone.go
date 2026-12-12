@@ -8,6 +8,7 @@ import (
 	"syscall"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/pders01/sp/internal/terminal"
 	"golang.org/x/term"
 )
 
@@ -72,7 +73,7 @@ func runPrivateEditor(model *privateEditor) error {
 		signal.Stop(model.signals)
 		close(model.signalDone)
 	}()
-	_, err := RunTerminalProgram(model, os.Stdin, tea.WithAltScreen(), tea.WithoutSignalHandler())
+	_, err := terminal.Run(model, os.Stdin, tea.WithAltScreen(), tea.WithoutSignalHandler())
 	err = model.finishRun(err)
 	WriteRecoveryReport(os.Stderr, model.recoveries)
 	return err

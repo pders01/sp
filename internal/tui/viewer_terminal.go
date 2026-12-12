@@ -6,6 +6,7 @@ import (
 	"syscall"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/pders01/sp/internal/terminal"
 )
 
 // Run owns the viewer's signal subscription for exactly one terminal session.
@@ -35,7 +36,7 @@ func (a *App) Run(input *os.File) error {
 		}
 		options = append(options, tea.WithoutSignalHandler())
 	}
-	_, err := RunTerminalProgram(a, input, options...)
+	_, err := terminal.Run(a, input, options...)
 	return err
 }
 

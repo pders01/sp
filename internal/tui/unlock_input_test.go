@@ -96,16 +96,15 @@ func TestSharedTerminalMalformedUTF8AllSplits(t *testing.T) {
 
 func TestStandaloneUnlockSignalsCancelHelpAndBusyWork(t *testing.T) {
 	f := newUnlockFixture(t)
-	r := newTerminalInput(strings.NewReader(""))
 	f.s.Update(tea.KeyMsg{Type: tea.KeyF1})
-	f.s.Update(r.filter(f.s, tea.Quit()))
+	f.s.Update(f.s.TerminalSignal(tea.Quit()))
 	if !f.s.done || f.s.accepted || !errors.Is(f.s.err, ErrUnlockCancelled) {
 		t.Fatal("signal quit was reported as accepted or merely closed help")
 	}
 	f = newUnlockFixture(t)
 	job := f.submit("synthetic")
 	<-f.entered
-	f.s.Update(r.filter(f.s, tea.Quit()))
+	f.s.Update(f.s.TerminalSignal(tea.Quit()))
 	if f.s.done || !job.cancelRequested {
 		t.Fatal("signal did not wait for owned crypto")
 	}

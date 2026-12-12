@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/pders01/sp/internal/scratchpad"
+	"github.com/pders01/sp/internal/terminal"
 	"golang.org/x/term"
 )
 
@@ -119,7 +120,7 @@ func (s *secretScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Help owns every key and paste; even rejected terminal input must not
 	// poison or mutate the hidden candidate while the reference is visible.
 	if s.keyHelp != nil {
-		if _, paste := privatePasteText(msg); paste {
+		if _, paste := terminal.LiteralPaste(msg); paste {
 			return s, nil
 		}
 		if key, ok := msg.(tea.KeyMsg); ok && !key.Paste && s.keyHelp.update(key) {
@@ -128,11 +129,11 @@ func (s *secretScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return s, nil
 	}
-	if text, paste := privatePasteText(msg); paste {
+	if text, paste := terminal.LiteralPaste(msg); paste {
 		s.insert(text)
 		return s, nil
 	}
-	if _, rejected := msg.(terminalRejectedMsg); rejected {
+	if _, rejected := terminal.Rejection(msg); rejected {
 		s.reject() // Never render a transport payload/reason as secret UI text.
 		return s, nil
 	}
@@ -274,7 +275,7 @@ func ReadSecret(options SecretOptions) ([]byte, error) {
 	}
 	screen := newSecretScreen(options)
 	defer screen.clear()
-	result, err := RunTerminalProgram(screen, options.Input, tea.WithAltScreen(), tea.WithOutput(options.Output))
+	result, err := terminal.Run(screen, options.Input, tea.WithAltScreen(), tea.WithOutput(options.Output))
 	if err == nil && result != screen {
 		err = errors.New("secret collection ended unexpectedly")
 	}

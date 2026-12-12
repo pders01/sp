@@ -8,6 +8,7 @@ import (
 	"github.com/pders01/sp/internal/editor"
 	"github.com/pders01/sp/internal/editstate"
 	"github.com/pders01/sp/internal/scratchpad"
+	"github.com/pders01/sp/internal/terminal"
 )
 
 func (n *Notebook) editLabel() string {
@@ -51,7 +52,7 @@ func prepareExternalDraft(ed *editor.Editor, date string, baseline editstate.Bas
 	if track != nil {
 		track(scratchpad.RecoveryReference{Date: date, Path: path})
 	}
-	return TerminalExecProcess(cmd, os.Stdin, func(execErr error) tea.Msg {
+	return terminal.ExecProcess(cmd, os.Stdin, func(execErr error) tea.Msg {
 		return editDoneMsg{date: date, baseline: baseline, path: path, cleanup: cleanup, err: execErr}
 	}), nil
 }

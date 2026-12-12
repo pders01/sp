@@ -8,6 +8,7 @@ import (
 	"filippo.io/age"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/pders01/sp/internal/notebook"
+	"github.com/pders01/sp/internal/terminal"
 	"golang.org/x/term"
 )
 
@@ -142,7 +143,7 @@ func UnlockNotes(options UnlockOptions) error {
 	}
 	screen := newUnlockScreen(options)
 	defer screen.app.Close()
-	result, err := RunTerminalProgram(screen, options.Input, tea.WithAltScreen(), tea.WithOutput(options.Output))
+	result, err := terminal.Run(screen, options.Input, tea.WithAltScreen(), tea.WithOutput(options.Output))
 	if err != nil {
 		screen.accepted = false
 		return err

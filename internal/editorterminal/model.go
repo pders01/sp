@@ -11,7 +11,7 @@ import (
 	"github.com/pders01/sp/internal/editorcore"
 	"github.com/pders01/sp/internal/privateedit"
 	"github.com/pders01/sp/internal/scratchpad"
-	"github.com/pders01/sp/internal/tui"
+	"github.com/pders01/sp/internal/terminal"
 )
 
 const actionTimeout = 4 * time.Second
@@ -187,14 +187,13 @@ func (m *model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) update(message tea.Msg) tea.Cmd {
-	if _, paste := tui.TerminalLiteralPaste(message); paste {
-		text, _ := tui.TerminalLiteralPaste(message)
+	if text, paste := terminal.LiteralPaste(message); paste {
 		if m.phase == "editing" && !m.small() && !m.stopping && m.actionKind == "" && !m.waitingFreeze {
 			m.enqueue(Input{Text: text, Paste: true})
 		}
 		return m.next()
 	}
-	if _, bad := tui.TerminalRejection(message); bad {
+	if _, bad := terminal.Rejection(message); bad {
 		m.status = "Input rejected; re-enter the complete event."
 		return nil
 	}

@@ -1,4 +1,4 @@
-package tui
+package terminal
 
 import (
 	"context"
@@ -20,20 +20,20 @@ func TestTerminalLiteralPaste(t *testing.T) {
 		text string
 		ok   bool
 	}{
-		{"raw controls", privatePasteMsg("q\r\x03\x13\x00\x1b[A日"), "q\r\x03\x13\x00\x1b[A日", true},
+		{"raw controls", PasteMsg("q\r\x03\x13\x00\x1b[A日"), "q\r\x03\x13\x00\x1b[A日", true},
 		{"decoded paste", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}, Paste: true}, "q", true},
 		{"decoded batch", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("quit")}, "quit", true},
 		{"invalid decoded rune", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{-1}, Paste: true}, "\xff", true},
-		{"replacement rune", privatePasteMsg("\ufffd"), "\ufffd", true},
-		{"empty paste", privatePasteMsg(""), "", true},
+		{"replacement rune", PasteMsg("\ufffd"), "\ufffd", true},
+		{"empty paste", PasteMsg(""), "", true},
 		{"physical rune", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}}, "", false},
 		{"physical control", tea.KeyMsg{Type: tea.KeyCtrlC}, "", false},
 		{"untyped text", "quit", "", false},
-		{"rejection", terminalRejectedMsg{"fixed"}, "", false},
+		{"rejection", RejectedMsg{"fixed"}, "", false},
 		{"nil", nil, "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			text, ok := TerminalLiteralPaste(tc.msg)
+			text, ok := LiteralPaste(tc.msg)
 			if text != tc.text || ok != tc.ok {
 				t.Fatalf("got (%q, %v), want (%q, %v)", text, ok, tc.text, tc.ok)
 			}
@@ -50,11 +50,11 @@ func TestTerminalRejectionBridge(t *testing.T) {
 		t.Fatalf("Read = %d, %v", n, err)
 	}
 	msg := r.filter(&terminalStreamModel{}, tea.KeyMsg{Type: tea.KeyCtrlAt})
-	if text, ok := TerminalRejection(msg); !ok || text != reason {
+	if text, ok := Rejection(msg); !ok || text != reason {
 		t.Fatalf("rejection = (%q, %v)", text, ok)
 	}
-	for _, msg := range []tea.Msg{nil, reason, privatePasteMsg(reason), tea.KeyMsg{Type: tea.KeyCtrlC}} {
-		if text, ok := TerminalRejection(msg); ok || text != "" {
+	for _, msg := range []tea.Msg{nil, reason, PasteMsg(reason), tea.KeyMsg{Type: tea.KeyCtrlC}} {
+		if text, ok := Rejection(msg); ok || text != "" {
 			t.Fatalf("non-rejection exposed: (%q, %v)", text, ok)
 		}
 	}
@@ -88,11 +88,11 @@ func TestTerminalInputEndAfterFinalTransportEvents(t *testing.T) {
 	}{
 		{"empty", "", nil},
 		{"keys", "ab", []tea.Msg{key("a"), key("b")}},
-		{"malformed UTF8", "a\xff\x80b", []tea.Msg{key("a"), terminalRejectedMsg{malformed}, key("b")}},
-		{"truncated UTF8", "a\xe2\x82", []tea.Msg{key("a"), terminalRejectedMsg{incomplete}}},
-		{"truncated paste", "a" + pasteStart + "q\r\x03", []tea.Msg{key("a"), terminalRejectedMsg{incomplete}}},
-		{"invalid paste UTF8", "a" + pasteStart + "\xff" + pasteEnd, []tea.Msg{key("a"), terminalRejectedMsg{badPaste}}},
-		{"literal paste then key", pasteStart + "q\r\x03" + pasteEnd + "b", []tea.Msg{privatePasteMsg("q\r\x03"), key("b")}},
+		{"malformed UTF8", "a\xff\x80b", []tea.Msg{key("a"), RejectedMsg{malformed}, key("b")}},
+		{"truncated UTF8", "a\xe2\x82", []tea.Msg{key("a"), RejectedMsg{incomplete}}},
+		{"truncated paste", "a" + pasteStart + "q\r\x03", []tea.Msg{key("a"), RejectedMsg{incomplete}}},
+		{"invalid paste UTF8", "a" + pasteStart + "\xff" + pasteEnd, []tea.Msg{key("a"), RejectedMsg{badPaste}}},
+		{"literal paste then key", pasteStart + "q\r\x03" + pasteEnd + "b", []tea.Msg{PasteMsg("q\r\x03"), key("b")}},
 	} {
 		for _, endErr := range []error{io.EOF, errors.New("synthetic read failure")} {
 			t.Run(tc.name+"/"+endErr.Error(), func(t *testing.T) {
@@ -249,11 +249,11 @@ func (m *terminalObserverModel) Init() tea.Cmd {
 }
 func (m *terminalObserverModel) View() string { return "" }
 func (m *terminalObserverModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if text, ok := TerminalLiteralPaste(msg); ok {
+	if text, ok := LiteralPaste(msg); ok {
 		m.events = append(m.events, "paste:"+text)
 		return m, nil
 	}
-	if _, ok := TerminalRejection(msg); ok {
+	if _, ok := Rejection(msg); ok {
 		m.events = append(m.events, "rejection")
 		return m, nil
 	}
@@ -311,7 +311,7 @@ func TestRunTerminalProgramObserverCleanup(t *testing.T) {
 			if cancelRun {
 				m.init = func() tea.Msg { cancel(); return nil }
 			}
-			_, err = RunTerminalProgram(m, input, tea.WithContext(ctx), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithoutSignalHandler())
+			_, err = Run(m, input, tea.WithContext(ctx), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithoutSignalHandler())
 			if cancelRun && !errors.Is(err, tea.ErrProgramKilled) || !cancelRun && err != nil {
 				t.Fatalf("Run = %v", err)
 			}

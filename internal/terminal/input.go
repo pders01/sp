@@ -1,7 +1,8 @@
-package tui
+package terminal
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -14,9 +15,9 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// terminalRejectedMsg invalidates the entire current secret, not just the bad
+// RejectedMsg invalidates the entire current secret, not just the bad
 // suffix. A later physical Enter must never authenticate an accepted prefix.
-type terminalRejectedMsg struct{ reason string }
+type RejectedMsg struct{ Reason string }
 
 // The start travels through the same ordered transport as keys. Its timer is
 // scheduled by the model, never by a reader goroutine. Resolution leaves the
@@ -84,7 +85,7 @@ func (r *terminalInput) filter(model tea.Model, msg tea.Msg) tea.Msg {
 	if k, ok := msg.(tea.KeyMsg); ok && k.Type == tea.KeyCtrlAt && !k.Alt {
 		r.mu.Lock()
 		if len(r.queue) == 0 {
-			msg = terminalRejectedMsg{"Unexpected input transport event; input rejected."}
+			msg = RejectedMsg{"Unexpected input transport event; input rejected."}
 		} else {
 			msg = r.queue[0]
 			r.queue[0] = nil
@@ -220,13 +221,15 @@ func (r *terminalInput) endNotificationLocked() func() {
 }
 
 func (r *terminalInput) emit(msg tea.Msg)     { r.queue = append(r.queue, msg) }
-func (r *terminalInput) reject(reason string) { r.emit(terminalRejectedMsg{reason}) }
+func (r *terminalInput) reject(reason string) { r.emit(RejectedMsg{reason}) }
+
+const pasteLimit = 8 << 20
 
 const pasteStart = "\x1b[200~"
 const pasteEnd = "\x1b[201~"
 
 func (r *terminalInput) appendPaste(data []byte) {
-	remaining := privateInputLimit - len(r.paste)
+	remaining := pasteLimit - len(r.paste)
 	if len(data) > remaining {
 		r.oversized = true
 		data = data[:remaining]
@@ -247,7 +250,7 @@ func (r *terminalInput) pasteByte(b byte) {
 	if r.oversized || !utf8.Valid(r.paste) {
 		r.reject("Paste rejected: input must be valid UTF-8 and at most 8 MiB. Re-enter the complete input.")
 	} else {
-		r.emit(privatePasteMsg(string(r.paste)))
+		r.emit(PasteMsg(string(r.paste)))
 	}
 	clear(r.paste)
 	r.paste, r.end = nil, nil
@@ -373,7 +376,8 @@ var terminalKeys = map[string]tea.KeyType{
 	"\x1b[5;5~": tea.KeyCtrlPgUp, "\x1b[6;5~": tea.KeyCtrlPgDown,
 }
 
-func terminalInputSupported() error {
+// Supported reports whether interactive input can use the byte adapter.
+func Supported() error {
 	switch runtime.GOOS {
 	case "darwin", "linux", "freebsd", "openbsd", "netbsd", "dragonfly":
 		return nil
@@ -382,33 +386,46 @@ func terminalInputSupported() error {
 	}
 }
 
-// RunTerminalProgram installs the shared byte owner, the model's signal
-// filter, and Tea's bracketed-paste lifecycle. Options must not set a filter or
-// replace its input. It never opens a
-// fallback tty. Tea owns raw-mode restoration and cancelreader handles, also
+// Run installs the byte adapter, signal filter and bracketed-paste lifecycle.
+// Models may implement TerminalSignal(tea.Msg) tea.Msg to intercept shutdown
+// and TerminalDone() bool to stop a compound key event after Escape.
+// Options must not set a filter or replace input. Run never opens a fallback
+// tty. Tea owns raw-mode restoration and cancelreader handles, also
 // across ReleaseTerminal/RestoreTerminal. Caller retains ownership of input.
-func RunTerminalProgram(model tea.Model, input *os.File, options ...tea.ProgramOption) (tea.Model, error) {
+func Run(model tea.Model, input *os.File, options ...tea.ProgramOption) (tea.Model, error) {
 	if input == nil {
 		return model, errors.New("terminal input descriptor is required")
 	}
-	if err := terminalInputSupported(); err != nil {
+	if err := Supported(); err != nil {
 		return model, err
 	}
 	r := newTerminalInput(input)
-	if observer, ok := terminalUnderlying(model).(TerminalInputObserver); ok {
+	return run(model, r, append(options, tea.WithInput(&terminalFileInput{terminalInput: r, file: input}))...)
+}
+
+// Replay runs a finite synthetic input stream through the same filter and
+// model without terminal rendering, OS signals or an interactive descriptor.
+// Only use in-memory readers. The model must finish or the context must end.
+func Replay(ctx context.Context, model tea.Model, source io.Reader) (tea.Model, error) {
+	r := newTerminalInput(source)
+	return run(model, r, tea.WithContext(ctx), tea.WithInput(r), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithoutSignalHandler())
+}
+
+func run(model tea.Model, r *terminalInput, options ...tea.ProgramOption) (tea.Model, error) {
+	if observer, ok := terminalUnderlying(model).(InputObserver); ok {
 		r.onEnd = observer.TerminalInputEnded
 	}
 	defer r.clear()
-	options = append(options, tea.WithInput(&terminalFileInput{terminalInput: r, file: input}), tea.WithFilter(r.filter))
+	options = append(options, tea.WithFilter(r.filter))
 	wrapped := &terminalModel{model: model, input: r}
 	result, err := tea.NewProgram(wrapped, options...).Run()
 	return terminalUnderlying(result), err
 }
 
-// TerminalExecProcess keeps child stdin an actual file, not the Tea adapter.
+// ExecProcess keeps child stdin an actual file, not the Tea adapter.
 // Otherwise os/exec creates a copy goroutine which can steal resumed TUI input
 // or wait forever after the child exits. Use the same descriptor as Run above.
-func TerminalExecProcess(cmd *exec.Cmd, input *os.File, callback tea.ExecCallback) tea.Cmd {
+func ExecProcess(cmd *exec.Cmd, input *os.File, callback tea.ExecCallback) tea.Cmd {
 	if cmd.Stdin == nil {
 		if input == nil {
 			return func() tea.Msg {

@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/pders01/sp/internal/terminal"
 	"github.com/rivo/uniseg"
 )
 
@@ -186,7 +187,7 @@ func (m *privateInput) findNext(includeCurrent bool) {
 }
 
 func (m *privateInput) updateFind(msg tea.Msg) {
-	if text, ok := privatePasteText(msg); ok {
+	if text, ok := terminal.LiteralPaste(msg); ok {
 		m.findAppend(text)
 		return
 	}

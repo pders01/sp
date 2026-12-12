@@ -16,6 +16,7 @@ import (
 func TestEditorPackageBoundaries(t *testing.T) {
 	const module = "github.com/pders01/sp/"
 	allowed := map[string][]string{
+		"terminal":      nil,
 		"editstate":     {"internal/scratchpad"},
 		"editorcore":    nil,
 		"editorsandbox": nil,
@@ -23,7 +24,7 @@ func TestEditorPackageBoundaries(t *testing.T) {
 		"privateedit":   {"internal/editorcore", "internal/editorsandbox", "internal/editstate", "internal/scratchpad"},
 		"editorterminal": {
 			"internal/editorcore", "internal/editorsandbox", "internal/privateedit",
-			"internal/scratchpad", "internal/tui", // Shared terminal transport.
+			"internal/scratchpad", "internal/terminal",
 		},
 	}
 	for pkg, imports := range allowed {

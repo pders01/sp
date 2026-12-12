@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/pders01/sp/internal/scratchpad"
+	"github.com/pders01/sp/internal/terminal"
 	"github.com/rivo/uniseg"
 )
 
@@ -289,7 +290,7 @@ func TestPrivateInputAsyncPasteIsLiteralAndScoped(t *testing.T) {
 	// not be treated as Bubbles clipboard messages by the adapter.
 	type unrelatedPaste string
 	for _, msg := range []tea.Msg{nil, "plain string", unrelatedPaste("alpha\nbeta"), errors.New("synthetic error"), rawPhysical(tea.KeyEnter)} {
-		if _, ok := privatePasteText(msg); ok {
+		if _, ok := terminal.LiteralPaste(msg); ok {
 			t.Fatalf("unrelated event accepted as clipboard text: %T", msg)
 		}
 	}

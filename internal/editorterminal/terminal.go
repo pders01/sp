@@ -12,7 +12,7 @@ import (
 	"github.com/pders01/sp/internal/editorsandbox"
 	"github.com/pders01/sp/internal/privateedit"
 	"github.com/pders01/sp/internal/scratchpad"
-	"github.com/pders01/sp/internal/tui"
+	"github.com/pders01/sp/internal/terminal"
 	"golang.org/x/term"
 )
 
@@ -165,7 +165,7 @@ func runWithFactory(ctx context.Context, o Options, factory func(*model, int, in
 	if factory != nil {
 		m.open = func(w, h int) (editor, error) { return factory(m, w, h) }
 	}
-	_, runErr := tui.RunTerminalProgram(m, o.Input, tea.WithAltScreen(), tea.WithOutput(output), tea.WithoutSignalHandler())
+	_, runErr := terminal.Run(m, o.Input, tea.WithAltScreen(), tea.WithOutput(output), tea.WithoutSignalHandler())
 	cancel()
 	jobs.stopAndWait()
 	runErr = errors.Join(runErr, m.exitErr)
