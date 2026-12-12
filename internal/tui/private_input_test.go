@@ -364,7 +364,7 @@ func TestPrivateEditorDurabilityRetryWithoutFurtherEdits(t *testing.T) {
 	})
 	e.input.SetValue("changed")
 	e.Update(rawPhysical(tea.KeyCtrlS))
-	if e.done || !e.needsRecovery() || e.original != "changed" {
+	if e.done || !e.needsRecovery() || e.baseline.Text != "changed" {
 		t.Fatal("publication warning or baseline was lost")
 	}
 	e.Update(rawPhysical(tea.KeyCtrlS))

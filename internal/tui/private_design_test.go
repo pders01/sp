@@ -162,7 +162,7 @@ func TestWritingNewDraftAfterUnconfirmedPublicationIsExplicitlyUnsaved(t *testin
 		t.Fatal("cancellation hid newer unsaved changes")
 	}
 	e.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
-	if e.input.Value() != e.original || !strings.Contains(e.outcomeSummary(), "Saved, but durability") {
+	if e.input.Value() != e.baseline.Text || !strings.Contains(e.outcomeSummary(), "Saved, but durability") {
 		t.Fatal("retry did not advance published baseline")
 	}
 }

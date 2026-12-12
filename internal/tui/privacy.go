@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/pders01/sp/internal/editstate"
 	"github.com/pders01/sp/internal/scratchpad"
 	"golang.org/x/term"
 )
@@ -641,7 +642,7 @@ func (a *App) privacyView() (string, bool) {
 // the text in the running editor rather than discarding the only copy.
 type privateEditor struct {
 	date          string
-	original      string
+	baseline      editstate.Baseline
 	input         privateInput
 	save          Saver
 	recover       func(string, string) (string, error)
@@ -652,7 +653,6 @@ type privateEditor struct {
 	outcome       editOutcome
 	published     bool // This Update published a save, even if durability is uncertain.
 	err           error
-	unconfirmed   bool // Save published this baseline, but durability needs retry.
 	width, height int
 	keyHelp       *keyHelp
 	recoveries    []scratchpad.RecoveryReference
@@ -673,7 +673,11 @@ func newPrivateEditor(date, original string, save Saver, sealRecovery func(strin
 	input.Focus()
 	input.SetWidth(80)
 	input.SetHeight(18)
-	e := &privateEditor{date: date, original: original, input: input, save: save, recover: sealRecovery, theme: newThemeWatcher(ThemePrefAuto), saveCaption: "Saving encrypted"}
+	e := &privateEditor{
+		date: date, baseline: editstate.Baseline{Text: original}, input: input,
+		save: save, recover: sealRecovery,
+		theme: newThemeWatcher(ThemePrefAuto), saveCaption: "Saving encrypted",
+	}
 	e.openDraft(original)
 	e.resize(80, 24)
 	return e
@@ -710,7 +714,7 @@ func (e *privateEditor) waitSignal() tea.Cmd {
 }
 
 func (e *privateEditor) needsRecovery() bool {
-	return e.unconfirmed || e.input.Value() != e.original
+	return e.baseline.Pending(e.input.Value())
 }
 
 // A recovery can be published even when its directory sync fails. Never hide
@@ -738,12 +742,9 @@ func (e *privateEditor) recovery() (string, error) {
 	if e.recover == nil {
 		return "", errors.New("encrypted recovery is unavailable; keep this editor open")
 	}
-	path, err := e.recover(e.date, e.input.Value())
-	if path == "" && err == nil {
-		err = errors.New("recovery returned no artifact path; keep this editor open")
-	}
-	if path != "" {
-		ref := scratchpad.RecoveryReference{Date: e.date, Path: path, Encrypted: true}
+	receipt, err := editstate.Recovery(e.recover(e.date, e.input.Value()))
+	if receipt.Path != "" {
+		ref := scratchpad.RecoveryReference{Date: e.date, Path: receipt.Path, Encrypted: true}
 		found := false
 		for _, existing := range e.recoveries {
 			found = found || existing == ref
@@ -755,7 +756,7 @@ func (e *privateEditor) recovery() (string, error) {
 			e.onRecovery(ref)
 		}
 	}
-	return path, err
+	return receipt.Path, err
 }
 
 func (e *privateEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -794,8 +795,8 @@ func (e *privateEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case 'x':
 				e.review = nil
 			case 'd':
-				e.original = e.review.current
-				e.conflicted, e.unconfirmed = false, false
+				e.baseline = e.baseline.Reviewed(e.review.current)
+				e.conflicted = false
 				e.review = nil
 				e.setNotice(writerMessage, "Draft selected as replacement. Ctrl+S replaces the reviewed private Markdown; shared contributions are retained.")
 			case 'r':
@@ -804,9 +805,9 @@ func (e *privateEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					e.review.failure(privateRecoveryError(path, err).Error())
 					return e, nil
 				}
-				e.original = e.review.current
-				e.input.SetValue(e.original)
-				e.conflicted, e.unconfirmed = false, false
+				e.baseline = e.baseline.Reviewed(e.review.current)
+				e.input.SetValue(e.baseline.Text)
+				e.conflicted = false
 				e.review = nil
 				e.setNotice(writerReloaded, "Reloaded saved text; previous draft retained in encrypted recovery: "+path)
 			}
@@ -860,27 +861,16 @@ func (e *privateEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				e.setNotice(writerMessage, e.input.err)
 				return e, nil
 			}
-			if !e.needsRecovery() {
-				e.done = true
-				return e, tea.Quit
-			}
-			var err error
-			if e.save == nil {
-				err = errors.New("private saving is unavailable")
-			} else {
-				err = e.save(e.date, e.original, e.input.Value())
-			}
+			outcome, err := e.baseline.Save(e.input.Value(), e.save.forDate(e.date))
+			e.published = outcome.Published()
 			if err == nil {
-				e.done, e.published, e.outcome = true, true, editSaved
+				e.done = true
+				if e.published {
+					e.outcome = editSaved
+				}
 				return e, tea.Quit
 			}
-			if errors.Is(err, scratchpad.ErrDurabilityUnconfirmed) {
-				// Publication succeeded: a retry must compare against our own
-				// published text, not the superseded on-disk baseline.
-				e.original = e.input.Value()
-				e.unconfirmed, e.published = true, true
-			}
-			e.conflicted = errors.Is(err, scratchpad.ErrConflict) && !e.published
+			e.conflicted = outcome == editstate.Conflict
 			path, recoveryErr := e.recovery()
 			e.recordSaveFailure(err, path, recoveryErr)
 			return e, nil
@@ -892,7 +882,7 @@ func (e *privateEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !e.confirm {
 				e.confirm = true
 				detail := "Unsaved changes. Press Esc/Ctrl+C again to leave with encrypted recovery, or Ctrl+S to save."
-				if e.unconfirmed {
+				if e.baseline.Unconfirmed {
 					detail = "Save durability is unconfirmed. Press Esc/Ctrl+C again to leave with encrypted recovery, or Ctrl+S to retry."
 				}
 				e.setNotice(writerMessage, detail)
@@ -904,7 +894,7 @@ func (e *privateEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return e, nil
 			}
 			e.err = fmt.Errorf("edit cancelled; encrypted recovery: %s", path)
-			if e.unconfirmed {
+			if e.baseline.Unconfirmed {
 				e.err = fmt.Errorf("editor closed with save durability unconfirmed; encrypted recovery: %s", path)
 			}
 			e.done, e.outcome = true, editCancelled

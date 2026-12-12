@@ -149,7 +149,7 @@ func TestResponsivePrivateEditorRetainsExactDraft(t *testing.T) {
 	for _, size := range layoutSizes {
 		e.Update(size)
 		assertFrameFits(t, e.View(), size)
-		if e.input.Value() != draft || e.original != original || e.done {
+		if e.input.Value() != draft || e.baseline.Text != original || e.done {
 			t.Fatal("layout changed or discarded private text")
 		}
 	}

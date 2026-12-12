@@ -118,8 +118,8 @@ func (e *privateEditor) writerView() string {
 	if caption == "" {
 		caption = "Draft in memory"
 	}
-	if e.unconfirmed {
-		if e.input.Value() != e.original {
+	if e.baseline.Unconfirmed {
+		if e.input.Value() != e.baseline.Text {
 			caption += " · unsaved changes"
 		}
 		caption += " · durability unconfirmed"
@@ -133,25 +133,29 @@ func (e *privateEditor) writerView() string {
 // Full details stay on the editor and in F1. The normal page shows a concise
 // outcome and next action without pretending failure means rollback or erasure.
 func (e *privateEditor) outcomeSummary() string {
-	newerDraft := e.unconfirmed && e.input.Value() != e.original
+	newerDraft := e.baseline.Unconfirmed && e.input.Value() != e.baseline.Text
 	switch {
 	case e.noticeKind == writerRecoveryFailed:
 		if newerDraft {
 			return "Earlier save published; newer draft not saved. Durability unconfirmed; recovery failed. Keep this editor open. F1: details."
 		}
-		if e.unconfirmed {
+		if e.baseline.Unconfirmed {
 			return "Saved, but durability is unconfirmed; recovery failed. Keep this editor open. F1: details."
 		}
 		return "Recovery failed — keep this editor open. F1: details."
+	case e.confirm && e.conflicted:
+		return "Conflict. F2: compare · Esc again leaves with encrypted recovery."
+	case e.conflicted && e.baseline.Unconfirmed:
+		return "Earlier save published; durability unconfirmed. Retry conflicted. F2: compare · F1: details."
 	case e.confirm && newerDraft:
 		return "New changes not saved. Earlier durability unconfirmed. Ctrl+S saves; Esc again leaves with encrypted recovery."
-	case e.confirm && e.unconfirmed:
+	case e.confirm && e.baseline.Unconfirmed:
 		return "Durability unconfirmed. Ctrl+S retries; Esc again leaves with encrypted recovery."
 	case e.confirm:
 		return "Unsaved changes. Ctrl+S saves; Esc again leaves with encrypted recovery."
 	case newerDraft:
 		return "Earlier save published; newer draft not saved. Durability unconfirmed. Ctrl+S: save · F1: details."
-	case e.unconfirmed:
+	case e.baseline.Unconfirmed:
 		return "Saved, but durability is unconfirmed. Ctrl+S: retry · F1: details."
 	case e.conflicted:
 		return "Not saved — saved text changed. F2: compare · F1: details."

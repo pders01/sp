@@ -89,7 +89,7 @@ func TestPrivateEditorFailedSignalRecoveryRetainsUsableDraft(t *testing.T) {
 				e.review = newDraftReview(e.date, "new saved", e.input.Value(), 80, 24)
 			}
 			_, cmd := e.Update(privateEditorInterruptedMsg{})
-			if e.done || cmd != nil || e.input.Value() != "exact\r\ndraft\t\ufffd\n" || e.original != "saved" || !strings.Contains(e.status, "keep it open") {
+			if e.done || cmd != nil || e.input.Value() != "exact\r\ndraft\t\ufffd\n" || e.baseline.Text != "saved" || !strings.Contains(e.status, "keep it open") {
 				t.Fatal("failed signal recovery discarded/closed/changed the draft")
 			}
 			if e.keyHelp != nil || e.review != nil || e.input.Finding() {
@@ -183,6 +183,20 @@ func TestPrivateViewerInterruptRetriesBeforeQuitting(t *testing.T) {
 		if calls != 2 || len(app.recoveries) != 1 || app.recoveries[0].Path != "retained.age" {
 			t.Fatal("shutdown lost or duplicated the recovery")
 		}
+	}
+}
+
+func TestPrivateEditorMissingRecoveryReceiptRetainsDraft(t *testing.T) {
+	e := newPrivateEditor("2026-02-14", "saved", nil, func(_, _ string) (string, error) { return "", nil })
+	e.input.SetValue("changed")
+	e.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	e.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if e.done || !e.needsRecovery() || e.noticeKind != writerRecoveryFailed || len(e.recoveries) != 0 {
+		t.Fatal("empty receipt permitted release or claimed a recovery artifact")
+	}
+	e.Update(privacyKey("!"))
+	if e.input.Value() != "changed!" {
+		t.Fatal("missing receipt made the live draft unusable")
 	}
 }
 

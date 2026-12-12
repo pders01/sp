@@ -40,11 +40,11 @@ func TestPrivateConflictRequiresReviewAndStillChecksConcurrentChanges(t *testing
 	e.Update(privacyKey("enter"))
 	e.Update(privatePasteMsg("\r"))
 	e.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
-	if e.original != "base" || saves != 1 || e.review == nil {
+	if e.baseline.Text != "base" || saves != 1 || e.review == nil {
 		t.Fatal("review accepted literal text or hidden save")
 	}
 	e.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if e.original != "concurrent" || e.input.Value() != "PRIVATE_DRAFT" || e.conflicted {
+	if e.baseline.Text != "concurrent" || e.input.Value() != "PRIVATE_DRAFT" || e.conflicted {
 		t.Fatal("explicit replacement selection lost draft or baseline")
 	}
 	current = "newer concurrent"
@@ -57,6 +57,39 @@ func TestPrivateConflictRequiresReviewAndStillChecksConcurrentChanges(t *testing
 	e.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
 	if !e.done || !e.published || current != "PRIVATE_DRAFT" {
 		t.Fatal("reviewed retry did not save")
+	}
+}
+
+func TestPrivateReviewOfSameTextDoesNotConfirmEarlierPublication(t *testing.T) {
+	attempts := 0
+	e := newPrivateEditor("2026-01-01", "base", func(_, before, draft string) error {
+		attempts++
+		if attempts == 1 {
+			return scratchpad.ErrDurabilityUnconfirmed
+		}
+		if before != "published" || draft != before {
+			t.Fatal("retry used the wrong baseline")
+		}
+		if attempts == 2 {
+			return scratchpad.ErrConflict
+		}
+		return nil
+	}, func(string, string) (string, error) { return "synthetic.age", nil })
+	e.load = func(string) (string, error) { return "published", nil }
+	e.input.SetValue("published")
+	e.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+	e.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+	if e.published || !e.conflicted || !strings.Contains(e.outcomeSummary(), "F2") {
+		t.Fatal("earlier publication hid a conflicting retry")
+	}
+	e.Update(tea.KeyMsg{Type: tea.KeyF2})
+	chooseReview(e, "d")
+	if e.conflicted || !e.needsRecovery() || e.done {
+		t.Fatal("review incorrectly confirmed durability")
+	}
+	e.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+	if !e.done || !e.published || e.needsRecovery() || attempts != 3 {
+		t.Fatal("explicit durability retry did not settle the published baseline")
 	}
 }
 
@@ -76,7 +109,7 @@ func TestPrivateConflictReloadRequiresSuccessfulDraftRecovery(t *testing.T) {
 	e.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
 	e.Update(tea.KeyMsg{Type: tea.KeyF2})
 	chooseReview(e, "r")
-	if e.review == nil || e.input.Value() != draft || e.original != "base" {
+	if e.review == nil || e.input.Value() != draft || e.baseline.Text != "base" {
 		t.Fatal("failed recovery discarded draft")
 	}
 	fail = false
@@ -99,7 +132,7 @@ func TestPrivateConflictFailedLoadAndClosedReviewPreserveDraft(t *testing.T) {
 	e.Update(tea.KeyMsg{Type: tea.KeyF2})
 	e.Update(privacyKey("r"))
 	e.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	if e.review != nil || e.input.Value() != "draft" || e.original != "base" || !e.conflicted {
+	if e.review != nil || e.input.Value() != "draft" || e.baseline.Text != "base" || !e.conflicted {
 		t.Fatal("closing review changed state")
 	}
 }
