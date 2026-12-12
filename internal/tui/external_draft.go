@@ -3,10 +3,10 @@ package tui
 import (
 	"errors"
 	"os"
-	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/pders01/sp/internal/editor"
+	"github.com/pders01/sp/internal/editstate"
 	"github.com/pders01/sp/internal/scratchpad"
 )
 
@@ -26,24 +26,21 @@ func (c *Calendar) editLabel() string {
 
 type externalDraftReview struct {
 	*draftReview
-	date, draft string
-	unconfirmed bool
-	readErr     error
+	draft    string
+	baseline editstate.Baseline
+	readErr  error
 }
 
 func reviewExternalDraft(msg editDoneMsg, current string, width, height int) *externalDraftReview {
 	draft, err := editor.ReadEdited(msg.path)
 	r := newDraftReview(msg.date, current, draft, width, height)
-	// An external editor saves on successful return, not on an SP Ctrl+S key.
-	r.viewer.content = strings.Replace(r.viewer.content, "next save replaces reviewed text", "successful editor return attempts replacement of reviewed text", 1)
-	r.details = r.viewer.content
 	if err != nil {
 		r.failure("Retained draft is unavailable; replacement is disabled: " + err.Error())
 	}
-	return &externalDraftReview{draftReview: r, date: msg.date, draft: draft, unconfirmed: msg.unconfirmed, readErr: err}
+	return &externalDraftReview{draftReview: r, draft: draft, baseline: msg.baseline.Reviewed(current), readErr: err}
 }
 
-func prepareExternalDraft(ed *editor.Editor, date, baseline, initial string, unconfirmed bool, track func(scratchpad.RecoveryReference)) (tea.Cmd, error) {
+func prepareExternalDraft(ed *editor.Editor, date string, baseline editstate.Baseline, initial string, track func(scratchpad.RecoveryReference)) (tea.Cmd, error) {
 	if ed == nil {
 		return nil, errors.New("external editor is unavailable")
 	}
@@ -55,13 +52,6 @@ func prepareExternalDraft(ed *editor.Editor, date, baseline, initial string, unc
 		track(scratchpad.RecoveryReference{Date: date, Path: path})
 	}
 	return TerminalExecProcess(cmd, os.Stdin, func(execErr error) tea.Msg {
-		return editDoneMsg{date: date, original: baseline, path: path, cleanup: cleanup, err: execErr, unconfirmed: unconfirmed}
+		return editDoneMsg{date: date, baseline: baseline, path: path, cleanup: cleanup, err: execErr}
 	}), nil
-}
-
-func rememberExternalFailure(pending map[string]editDoneMsg, msg editDoneMsg, result externalEditResult) {
-	if result.published {
-		msg.original, msg.unconfirmed = result.content, true
-	}
-	pending[msg.date] = msg
 }

@@ -11,6 +11,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/pders01/sp/internal/editor"
+	"github.com/pders01/sp/internal/editstate"
 	"github.com/pders01/sp/internal/scratchpad"
 )
 
@@ -20,7 +21,7 @@ func workflowEdit(t *testing.T, date, original, content string) editDoneMsg {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return editDoneMsg{date: date, original: original, path: path, cleanup: func() {
+	return editDoneMsg{date: date, baseline: editstate.Baseline{Text: original}, path: path, cleanup: func() {
 		if err := os.Remove(path); err != nil {
 			t.Error(err)
 		}
@@ -370,7 +371,7 @@ func TestSaveWorkflowUnchangedExternalEditRefreshesLoadedSnapshot(t *testing.T) 
 				t.Fatalf("prepared buffers: %v, %v", files, err)
 			}
 			path := filepath.Join(dir, files[0].Name())
-			app.Update(editDoneMsg{date: date, original: "fresh on disk", path: path, cleanup: func() { _ = os.Remove(path) }})
+			app.Update(editDoneMsg{date: date, baseline: editstate.Baseline{Text: "fresh on disk"}, path: path, cleanup: func() { _ = os.Remove(path) }})
 			if app.cal.days.Preview(date) != "fresh on disk" || app.nb.days.Plaintext(date) != "fresh on disk" {
 				t.Fatal("returning unchanged from an editor left another view stale")
 			}

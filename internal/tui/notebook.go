@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/pders01/sp/internal/editor"
+	"github.com/pders01/sp/internal/editstate"
 	"github.com/pders01/sp/internal/notebook"
 	"github.com/pders01/sp/internal/scratchpad"
 )
@@ -29,12 +30,11 @@ func (s Saver) forDate(date string) func(string, string) error {
 // editDoneMsg is dispatched after tea.ExecProcess has handed control
 // back from the external editor.
 type editDoneMsg struct {
-	date        string
-	original    string
-	path        string
-	cleanup     func()
-	err         error
-	unconfirmed bool // Retry must confirm a published replacement, even unchanged.
+	date     string
+	baseline editstate.Baseline
+	path     string
+	cleanup  func()
+	err      error
 }
 
 // readerDocument is the active decrypted document or its load failure.
@@ -215,7 +215,7 @@ func (n *Notebook) startEdit(date string) tea.Cmd {
 		n.review = reviewExternalDraft(draft, original, n.width, n.height)
 		return func() tea.Msg { return nil }
 	}
-	cmd, err := prepareExternalDraft(n.editor, date, original, original, false, n.onRecovery)
+	cmd, err := prepareExternalDraft(n.editor, date, editstate.Baseline{Text: original}, original, n.onRecovery)
 	if err != nil {
 		n.flashError(fmt.Sprintf("editor prepare: %v", err))
 		return n.theme.expireStatusCmd(2 * time.Second)

@@ -1,11 +1,10 @@
 package tui
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/pders01/sp/internal/editor"
-	"github.com/pders01/sp/internal/scratchpad"
+	"github.com/pders01/sp/internal/editstate"
 )
 
 type editOutcome uint8
@@ -19,42 +18,37 @@ const (
 // externalEditResult distinguishes publication from confirmation of durability.
 // A published replacement must refresh views even when its buffer is retained.
 type externalEditResult struct {
-	content   string
-	published bool
-	status    string
-	err       error
+	outcome editstate.Outcome
+	status  string
+	err     error
 }
 
-func completeExternalEdit(msg editDoneMsg, save Saver) externalEditResult {
-	fail := func(stage string, err error) externalEditResult {
+func (msg *editDoneMsg) complete(save Saver) externalEditResult {
+	fail := func(outcome editstate.Outcome, stage string, err error) externalEditResult {
 		status := fmt.Sprintf("%s: %v", stage, err)
 		if msg.path != "" {
 			status += "; buffer path: " + msg.path
 		}
-		return externalEditResult{status: status, err: err}
+		return externalEditResult{outcome: outcome, status: status, err: err}
 	}
 	if msg.err != nil {
-		return fail("editor", msg.err)
+		return fail(editstate.Rejected, "editor", msg.err)
 	}
 	content, err := editor.ReadEdited(msg.path)
 	if err != nil {
-		return fail("read", err)
+		return fail(editstate.Rejected, "read", err)
 	}
-	result := externalEditResult{content: content, status: "No changes."}
-	if content != msg.original || msg.unconfirmed {
-		if save == nil {
-			return fail("save", errors.New("saving is unavailable"))
+	outcome, err := msg.baseline.Save(content, save.forDate(msg.date))
+	if err != nil {
+		stage := "save"
+		if outcome.Published() {
+			stage = "Saved, but durability is unconfirmed"
 		}
-		err := save(msg.date, msg.original, content)
-		if err != nil {
-			if !errors.Is(err, scratchpad.ErrDurabilityUnconfirmed) {
-				return fail("save", err)
-			}
-			result = fail("Saved, but durability is unconfirmed", err)
-			result.content, result.published = content, true
-			return result
-		}
-		result.published, result.status = true, "Saved"
+		return fail(outcome, stage, err)
+	}
+	result := externalEditResult{outcome: outcome, status: "No changes."}
+	if outcome.Published() {
+		result.status = "Saved"
 	}
 	if msg.cleanup != nil {
 		msg.cleanup()

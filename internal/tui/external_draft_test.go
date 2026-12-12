@@ -8,6 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/pders01/sp/internal/editor"
+	"github.com/pders01/sp/internal/editstate"
 	"github.com/pders01/sp/internal/scratchpad"
 )
 
@@ -32,7 +33,7 @@ func TestRetainedExternalDraftFollowsDateAcrossViewsAndIsNotOverwritten(t *testi
 	})
 	app.cal.SetEditor(&editor.Editor{}, save, load)
 	app.nb.SetEditor(&editor.Editor{}, save, load)
-	app.cal.finishEdit(editDoneMsg{date: date, original: "base", path: oldPath})
+	app.cal.finishEdit(editDoneMsg{date: date, baseline: editstate.Baseline{Text: "base"}, path: oldPath})
 	app.drillToNotebook(date)
 	if cmd := app.nb.startEdit(date); cmd == nil || app.nb.review == nil {
 		t.Fatal("retained calendar draft was not offered in notebook")
@@ -65,7 +66,7 @@ func TestRetainedExternalDraftFollowsDateAcrossViewsAndIsNotOverwritten(t *testi
 	}
 	var baseline string
 	app.nb.save = func(_ string, original, _ string) error { baseline = original; return nil }
-	app.nb.finishEdit(editDoneMsg{date: date, original: current, path: newPath, cleanup: func() { _ = os.Remove(newPath) }})
+	app.nb.finishEdit(editDoneMsg{date: date, baseline: editstate.Baseline{Text: current}, path: newPath, cleanup: func() { _ = os.Remove(newPath) }})
 	if baseline != current || app.cal.days.Preview(date) != draft || len(app.recoveries) != 1 {
 		t.Fatal("reviewed save did not use current baseline or sync views")
 	}
@@ -101,7 +102,7 @@ func TestMissingExternalDraftCanReloadSavedTextWithoutDeletingReference(t *testi
 	app := workflowApp(t, ModeNotebook, map[string]string{date: "saved"})
 	app.nb.SetEditor(&editor.Editor{}, func(string, string, string) error { return nil }, func(string) (string, error) { return "saved", nil })
 	missing := filepath.Join(tmp, "sp-missing.md")
-	app.nb.drafts[date] = editDoneMsg{date: date, original: "base", path: missing}
+	app.nb.drafts[date] = editDoneMsg{date: date, baseline: editstate.Baseline{Text: "base"}, path: missing}
 	app.nb.startEdit(date)
 	app.Update(privacyKey("d"))
 	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -118,6 +119,38 @@ func TestMissingExternalDraftCanReloadSavedTextWithoutDeletingReference(t *testi
 	}
 }
 
+func TestExternalReviewDoesNotTransferDurabilityToAnotherRevision(t *testing.T) {
+	const date = "2026-01-01"
+	pending := workflowEdit(t, date, "base", "published")
+	result := pending.complete(func(string, string, string) error {
+		return scratchpad.ErrDurabilityUnconfirmed
+	})
+	if result.outcome != editstate.SavedUnconfirmed {
+		t.Fatal("expected a retained publication")
+	}
+	for _, current := range []string{"published", "concurrent"} {
+		r := reviewExternalDraft(pending, current, 80, 24)
+		// Reload/edit saved text, returning from a fresh buffer unchanged.
+		next := workflowEdit(t, date, current, current)
+		next.baseline = r.baseline
+		calls := 0
+		result := next.complete(func(_, before, after string) error {
+			calls++
+			if before != current || after != current {
+				t.Fatal("unexpected content in durability retry")
+			}
+			return nil
+		})
+		wantRetry := current == "published"
+		if result.err != nil || result.outcome.Published() != wantRetry || (calls == 1) != wantRetry {
+			t.Fatal("review transferred or lost an earlier durability warning")
+		}
+		if data, err := os.ReadFile(pending.path); err != nil || string(data) != "published" {
+			t.Fatal("review consumed the only recovery copy")
+		}
+	}
+}
+
 func TestExternalDurabilityRetryUsesPublishedBaselineAndActuallySaves(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sp-buffer.md")
 	if err := os.WriteFile(path, []byte("published"), 0o600); err != nil {
@@ -126,20 +159,20 @@ func TestExternalDurabilityRetryUsesPublishedBaselineAndActuallySaves(t *testing
 	n := NewNotebook([]string{"2026-01-01"})
 	defer n.Close()
 	n.save = func(string, string, string) error { return scratchpad.ErrDurabilityUnconfirmed }
-	n.finishEdit(editDoneMsg{date: "2026-01-01", original: "base", path: path})
+	n.finishEdit(editDoneMsg{date: "2026-01-01", baseline: editstate.Baseline{Text: "base"}, path: path})
 	pending := n.drafts["2026-01-01"]
-	if pending.original != "published" || !pending.unconfirmed {
+	if pending.baseline.Text != "published" || !pending.baseline.Unconfirmed {
 		t.Fatal("retry kept superseded baseline")
 	}
 	calls := 0
-	result := completeExternalEdit(pending, func(_ string, original, content string) error {
+	result := pending.complete(func(_ string, original, content string) error {
 		calls++
 		if original != "published" || content != "published" {
 			t.Fatal("wrong durability baseline")
 		}
 		return nil
 	})
-	if calls != 1 || result.err != nil || !result.published {
+	if calls != 1 || result.err != nil || !result.outcome.Published() {
 		t.Fatal("unchanged retry skipped durability confirmation")
 	}
 }

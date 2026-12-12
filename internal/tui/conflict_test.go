@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/pders01/sp/internal/editor"
+	"github.com/pders01/sp/internal/editstate"
 	"github.com/pders01/sp/internal/scratchpad"
 )
 
@@ -54,7 +55,7 @@ func TestNotebookFinishEditUsesOriginalSnapshot(t *testing.T) {
 		}
 		return scratchpad.ErrConflict
 	}
-	nb.Update(editDoneMsg{date: date, original: "original", path: path, cleanup: func() {
+	nb.Update(editDoneMsg{date: date, baseline: editstate.Baseline{Text: "original"}, path: path, cleanup: func() {
 		t.Error("conflict must retain the editor buffer")
 	}})
 	if calls != 1 {
@@ -80,7 +81,7 @@ func TestCalendarConflictRetainsBuffer(t *testing.T) {
 		}
 		return scratchpad.ErrConflict
 	}
-	_, cmd := cal.Update(editDoneMsg{date: date, original: "original", path: path, cleanup: func() {
+	_, cmd := cal.Update(editDoneMsg{date: date, baseline: editstate.Baseline{Text: "original"}, path: path, cleanup: func() {
 		t.Error("calendar conflict must retain the buffer")
 	}})
 	data, err := os.ReadFile(path)

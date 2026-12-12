@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/pders01/sp/internal/editstate"
 )
 
 // fakeEditor satisfies the bits of *editor.Editor we use without
@@ -70,7 +71,7 @@ func TestNotebookFinishEditPersistsChanges(t *testing.T) {
 	cleaned := false
 	model, _ := nb.Update(editDoneMsg{
 		date:     "2024-01-01",
-		original: "# Old\n",
+		baseline: editstate.Baseline{Text: "# Old\n"},
 		path:     tmpFile,
 		cleanup: func() {
 			cleaned = true
@@ -120,7 +121,7 @@ func TestNotebookFinishEditPreservesBufferOnFailure(t *testing.T) {
 			cleaned := false
 			msg := editDoneMsg{
 				date:     date,
-				original: "# Old\n",
+				baseline: editstate.Baseline{Text: "# Old\n"},
 				path:     path,
 				cleanup: func() {
 					cleaned = true
@@ -200,7 +201,7 @@ func TestNotebookFinishEditRetriesAfterSaveFailure(t *testing.T) {
 	cleaned := 0
 	msg := editDoneMsg{
 		date:     date,
-		original: "# Old\n",
+		baseline: editstate.Baseline{Text: "# Old\n"},
 		path:     path,
 		cleanup: func() {
 			cleaned++
@@ -243,7 +244,7 @@ func TestNotebookFinishEditCleansUnchangedBuffer(t *testing.T) {
 	}
 	_, cmd := nb.Update(editDoneMsg{
 		date:     date,
-		original: "# Old\n",
+		baseline: editstate.Baseline{Text: "# Old\n"},
 		path:     path,
 		cleanup: func() {
 			if err := os.Remove(path); err != nil {

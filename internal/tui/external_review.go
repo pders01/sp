@@ -35,7 +35,7 @@ func prepareReviewedDraft(r *externalDraftReview, choice byte, ed *editor.Editor
 		initial = r.draft
 	}
 	// Use a fresh editing buffer, leaving the failed one unchanged for recovery.
-	return prepareExternalDraft(ed, r.date, r.current, initial, r.unconfirmed, track)
+	return prepareExternalDraft(ed, r.date, r.baseline, initial, track)
 }
 
 func (n *Notebook) updateDraftReview(key tea.KeyMsg) (tea.Model, tea.Cmd) {

@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/pders01/sp/internal/editor"
+	"github.com/pders01/sp/internal/editstate"
 	"github.com/pders01/sp/internal/notebook"
 	"github.com/pders01/sp/internal/scratchpad"
 )
@@ -811,7 +812,7 @@ func (c *Calendar) startEdit(date string) tea.Cmd {
 		c.review = reviewExternalDraft(draft, content, c.width, c.height)
 		return func() tea.Msg { return nil }
 	}
-	cmd, perr := prepareExternalDraft(c.editor, date, content, content, false, c.onRecovery)
+	cmd, perr := prepareExternalDraft(c.editor, date, editstate.Baseline{Text: content}, content, c.onRecovery)
 	if perr != nil {
 		c.theme.SetStatus(fmt.Sprintf("editor prepare: %v", perr), 2*time.Second)
 		return c.theme.expireStatusCmd(2 * time.Second)
