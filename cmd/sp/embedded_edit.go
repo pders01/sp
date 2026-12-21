@@ -156,6 +156,17 @@ func editPrivateVim(mgr *scratchpad.Manager, date string) error {
 	return runStandaloneVim(context.Background(), mgr, date, os.Stdin, os.Stdout, d)
 }
 
+// The viewer owns its own authentication and post-session recovery report.
+// Never ask for a second passphrase or substitute an editor on this path.
+func viewerVim(mgr *scratchpad.Manager, d memoryEditDeps) func(string) (privateedit.Result, error) {
+	return func(date string) (privateedit.Result, error) {
+		if err := d.assets(); err != nil {
+			return privateedit.Result{}, err
+		}
+		return runOwnedMemoryEdit(context.Background(), mgr, date, os.Stdin, os.Stdout, d)
+	}
+}
+
 func runStandaloneVim(ctx context.Context, mgr *scratchpad.Manager, date string, in, out *os.File, d memoryEditDeps) error {
 	if _, err := fmt.Fprintln(out, "Experimental Vim: in-process capability isolation, not OS enforcement. Private-note limit: 1 MiB."); err != nil {
 		return errors.New("private editor: output unavailable")

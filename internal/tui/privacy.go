@@ -35,6 +35,7 @@ type PrivacyHooks struct {
 	// AsyncUnlock runs the expensive KDF off the UI thread. Hooks that rely
 	// on synchronous updates can leave this false.
 	AsyncUnlock bool
+	UseVim      bool // Hand off only the selected date, never a decrypted buffer.
 	Load        func(string) (PrivatePage, error)
 	Save        Saver
 	Recover     func(date, content string) (string, error)
@@ -67,6 +68,7 @@ type privacyState struct {
 	job              *privateUnlockJob
 	closed           bool
 	editor           *privateEditor
+	vimDate          string // Pending handoff; the viewer must release the terminal first.
 	keyHelp          *keyHelp
 }
 
@@ -124,10 +126,20 @@ func (a *App) RecoverPrivateEdit() error {
 }
 
 func (a *App) startPrivateEdit(date string) tea.Cmd {
-	if a.privacy.closed || a.privacy.job != nil || date == "" || a.privacy.hooks.Load == nil {
+	p := a.privacy
+	if p.closed || p.job != nil || p.editor != nil || p.vimDate != "" || date == "" || p.hooks.Load == nil {
 		return nil
 	}
-	page, err := a.privacy.hooks.Load(date)
+	if p.hooks.UseVim {
+		if p.hooks.IsUnlocked == nil || !p.hooks.IsUnlocked() {
+			return a.unlockFor(unlockIntent{action: unlockForEdit, date: date})
+		}
+		// PreparePrivateEdit loads the authoritative revision after handoff.
+		p.vimDate = date
+		a.nb.dropDocument()
+		return tea.Quit
+	}
+	page, err := p.hooks.Load(date)
 	if err != nil {
 		a.privateLoadFailed(date, err)
 		return nil

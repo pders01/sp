@@ -10,22 +10,27 @@ sp edit --editor=builtin 2000-01-01   # existing private editor
 
 Privacy must already be enabled. Unlock uses the existing foreground-terminal
 passphrase prompt; no passphrase flags, environment or redirected input. There
-is no external-editor fallback. Date/editor/foreground-terminal/public-asset
+is no external-editor fallback. For explicit `sp edit`, date/editor/foreground-terminal/public-asset
 admission precedes normal-store preparation. Installed program code comes only
 from linked public artifacts, never CWD paths, Node or `$EDITOR`.
-`CheckBundledAssets` checks those artifacts before unlock. `OpenBundledUI`
+Standalone Vim checks bundled assets before unlock. `OpenBundledUI`
 validates the linked bytes it actually uses. The general evaluation helper
 for synthetic fault tests is compiled only in Go test builds.
 
 `editor.private = "vim"` in `~/.sp/config.toml` makes the bundled engine the
-default for bare `sp` and `sp edit`; an explicit `--editor` flag still wins.
-Loading the configuration never unlocks storage or admits assets by itself.
+default for bare `sp`, `sp edit`, the notebook and calendar, including after
+applying templates. An explicit `sp edit --editor` flag still wins. Recovery
+review uses the built-in writer. External plaintext editing is unchanged.
+This experimental opt-in is not OS enforcement or independent security approval.
 
-Normal notebook/calendar in-viewer editing and external plaintext editing
-remain unchanged. In-viewer editing keeps the built-in writer; the Vim path
-applies to bare `sp` and the standalone dated command only. The Vim path is
-explicit experimental opt-in; it is NOT independent security/release approval
-or OS enforcement.
+Viewers authenticate once per process, not per edit. After the viewer releases
+the terminal, SP checks the bundled assets and foreground terminal before
+preparing an edit of the selected date with the existing unlocked manager.
+Normal finish or confirmed cancellation returns to the same view. An earlier
+`:w` remains saved even if later changes are cancelled. Recovery paths are
+reported on viewer exit. Use Ctrl+L in the viewer to relock. Inside Vim,
+Ctrl+Q/Z requests encrypted recovery and session shutdown. A failed editor
+handoff ends the session rather than falling back to an external editor.
 
 ## Lifecycle and failure ownership
 
@@ -113,6 +118,13 @@ encrypted recovery with the existing privacy recovery commands under the SAME
 fixture home. Do not delete the fixture until all runs are closed and any
 recovery you care about is resolved. Do not mistake headless tests for this
 manual terminal validation. No app/editor/terminal launch is performed by pi.
+
+For the viewer workflow, set `private = "vim"` under `[editor]` in the disposable
+home's `.sp/config.toml`. Using that same `HOME`, run `sp -n`, press `t`, then
+`e`, unlock, and save with `:wq`. Check that a second edit needs no passphrase,
+that `:w` then a changed `:q!` retains the checkpoint and reports recovery,
+and that Ctrl+L in the notebook requires a fresh unlock. Repeat from `sp -c`
+and after applying a template. Confirm terminal input and resize still work.
 
 Headless application tests inject only terminal admission/transport at command
 construction, using actual linked VM + prepared encrypted fixtures. They cover

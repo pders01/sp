@@ -52,7 +52,16 @@ func (a *App) focus() interaction {
 // Update handles lifecycle events independently of focus. Normalize literal
 // input before any shortcut dispatch, then deliver to just the visible owner.
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if a.quitting {
+	if _, ok := msg.(viewerTerminateMsg); ok {
+		a.quitting = true
+		return a, tea.Quit
+	}
+	if a.TerminalDone() {
+		// Don't replay keys across terminal programs. A queued lock request
+		// cancels the handoff and lets the pending quit close the session.
+		if key, ok := msg.(tea.KeyMsg); ok && key.Type == tea.KeyCtrlL && !key.Alt {
+			a.quitting = true
+		}
 		return a, nil
 	}
 	switch event := msg.(type) {

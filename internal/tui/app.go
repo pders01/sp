@@ -189,7 +189,7 @@ func (a *App) updateNotebook(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // View renders whichever sub-view is in focus.
 func (a *App) View() string {
-	if a.quitting {
+	if a.TerminalDone() {
 		return ""
 	}
 	switch a.focus().owner {

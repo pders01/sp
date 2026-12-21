@@ -40,7 +40,15 @@ can update the index or start an editor.
 The CLI supplies the terminal runner and report destination. An abnormal return
 attempts private draft recovery before teardown. Close waits for owned work
 and locks the private session; retained paths and cleanup warnings are reported
-afterward. The runner does not launch a second editor on exit.
+afterward. `tui.App.RunSession` can run multiple terminal programs in sequence
+without closing the viewer. For configured private Vim, `startPrivateEdit`
+queues only the selected date after unlock. The viewer drops its document,
+ends its Tea program and releases the appearance subscription before Vim runs.
+The CLI supplies the same in-process editor and retained-input recovery loop as
+standalone editing. On normal return the viewer reloads the committed day, not
+the draft, and restarts its terminal on the same model. A failed terminal or
+editor shutdown does not start another reader. Recovery paths are collected
+for the final report. The built-in writer stays inline.
 
 `internal/tui/routing.go` derives focus from the live models, not a second
 stack of modal state. Both rendering and dispatch consult that same decision.

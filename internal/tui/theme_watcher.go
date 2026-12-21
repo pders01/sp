@@ -114,6 +114,10 @@ func (w *themeWatcher) wait() tea.Cmd {
 // start spawns the SIGUSR1 listener and the platform-specific system
 // theme watcher, both feeding signal().
 func (w *themeWatcher) start() {
+	if w.events == nil {
+		// A resumed viewer needs a fresh subscription, not the old Tea waiter.
+		w.events = make(chan struct{}, 1)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	w.watchCancel = cancel
 

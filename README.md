@@ -57,7 +57,11 @@ sp --help
 ```
 
 In plaintext mode, SP opens your external editor. With privacy enabled, it uses
-the built-in in-memory writer. Opening a viewer does not create or save a note.
+the built-in in-memory writer by default. Opening a viewer does not create or save a note.
+
+For repeated edits, leave `sp -n` open. Press `t` for today, then `e` to edit.
+Unlock once, save and return to the same page. Press `Ctrl+L` in the viewer to
+relock, or quit to end the session. Separate `sp` processes don't share the unlock.
 
 ### Getting around
 
@@ -145,8 +149,13 @@ sp edit --editor=vim 2026-01-15
 
 Privacy must already be enabled. The bundled editor runs in memory without Node
 or an external Vim installation. It is selected per invocation or via
-`editor.private = "vim"` in `~/.sp/config.toml`; an explicit `--editor` flag
-always wins, and notebook/calendar in-viewer editing keeps the built-in writer.
+`editor.private = "vim"` in `~/.sp/config.toml`. This preference applies to `sp`,
+`sp edit`, the notebook, the calendar and editing after a template insertion.
+An explicit `sp edit --editor` flag wins. Recovery review keeps the built-in writer.
+
+In a viewer, `:wq` returns to the same day without relocking. Cancelling also
+returns after any changed draft has been recovered. `Ctrl+Q` or `Ctrl+Z` inside
+Vim requests recovery and shutdown of the whole session, not suspension.
 
 | Command | Action |
 | --- | --- |

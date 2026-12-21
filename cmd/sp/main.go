@@ -134,6 +134,7 @@ func runApp(mgr *scratchpad.Manager, cfg *config.Config, options app.ViewerOptio
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return errors.New("notebook and calendar require interactive terminal input and output")
 	}
+	options.Vim = viewerVim(mgr, defaultMemoryDeps())
 	return app.RunViewer(mgr, cfg, options, os.Stderr, func(view *tui.App) error {
 		return view.Run(os.Stdin)
 	})

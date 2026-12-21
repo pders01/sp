@@ -200,9 +200,12 @@ operations and explicitly reviewed public text, not transcripts or private reads
   become shortcuts. These interactive flows currently fail closed on Windows
   pending a safe console adapter; no unsafe decoder fallback is used.
   Follow your build's displayed key help if bindings differ.
-- The notebook and calendar always use the built-in private writer. For
-  standalone encrypted editing, `sp edit --editor=vim [YYYY-MM-DD]` or
-  `editor.private = "vim"` opts into the [bundled Vim engine](embedded-vim-integration.md).
+- The notebook and calendar use the built-in private writer by default.
+  `editor.private = "vim"` opts into the [bundled Vim engine](embedded-vim-integration.md)
+  for both viewers and standalone edits. `sp edit --editor=vim [YYYY-MM-DD]`
+  selects it for one standalone edit. Normal Vim completion returns to the
+  same unlocked viewer. Press Ctrl+L in the viewer or quit to relock; use
+  Ctrl+Q or Ctrl+Z inside Vim for recovery and session shutdown.
   Its 1 MiB note limit and save and recovery controls differ from those of
   the built-in writer. It runs in process without launching a native editor.
   An unsupported note is rejected, not truncated or sent to an external tool.

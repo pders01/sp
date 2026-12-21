@@ -7,6 +7,7 @@ import (
 
 	"github.com/pders01/sp/internal/config"
 	"github.com/pders01/sp/internal/editor"
+	"github.com/pders01/sp/internal/privateedit"
 	"github.com/pders01/sp/internal/scratchpad"
 	"github.com/pders01/sp/internal/tui"
 )
@@ -16,7 +17,8 @@ const MigrationWarning = "sp: WARNING: plaintext pages remain; stop old sp insta
 type ViewerOptions struct {
 	Mode     tui.AppMode
 	Notices  []string
-	Recovery *scratchpad.RecoveryReference // Explicit plaintext review only.
+	Recovery *scratchpad.RecoveryReference                 // Explicit plaintext review only.
+	Vim      func(date string) (privateedit.Result, error) // In-process, already unlocked.
 }
 
 // NewViewer builds a fully wired viewer without opening a terminal, resolving
@@ -38,7 +40,9 @@ func NewViewer(mgr *scratchpad.Manager, cfg *config.Config, mode tui.AppMode, re
 	cal.SetThemePref(cfg.UI.Theme)
 	nb.SetThemePref(cfg.UI.Theme)
 	if days.Protected() {
-		view.SetPrivacy(PrivacyHooks(mgr))
+		hooks := PrivacyHooks(mgr)
+		hooks.UseVim = cfg.Editor.Private == "vim"
+		view.SetPrivacy(hooks)
 	} else {
 		// Editing must use the same plaintext-only admission as the reader.
 		// Never seed an external buffer from an unlocked encrypted revision.
@@ -79,7 +83,7 @@ func RunViewer(mgr *scratchpad.Manager, cfg *config.Config, options ViewerOption
 			return reviewErr
 		}
 	}
-	if err = run(view); err != nil {
+	if err = view.RunSession(run, options.Vim); err != nil {
 		if recoveryErr := view.RecoverPrivateEdit(); recoveryErr != nil {
 			return fmt.Errorf("failed to run TUI: %w; %w", err, recoveryErr)
 		}

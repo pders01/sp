@@ -9,6 +9,10 @@ import (
 	"github.com/pders01/sp/internal/terminal"
 )
 
+// Distinguish a termination request from the ordinary Tea quit used to yield
+// the terminal to a pending editor.
+type viewerTerminateMsg struct{}
+
 // Run owns the viewer's signal subscription for exactly one terminal session.
 func (a *App) Run(input *os.File) error {
 	options := []tea.ProgramOption{tea.WithAltScreen()}
@@ -23,11 +27,15 @@ func (a *App) Run(input *os.File) error {
 			close(done)
 			a.waitSignal = nil
 		}()
+		handoff := a.privacy.hooks.UseVim
 		a.waitSignal = func() tea.Msg {
 			select {
 			case sig := <-signals:
 				if sig == os.Interrupt {
 					return tea.InterruptMsg{}
+				}
+				if handoff {
+					return viewerTerminateMsg{}
 				}
 				return tea.QuitMsg{}
 			case <-done:
@@ -40,7 +48,9 @@ func (a *App) Run(input *os.File) error {
 	return err
 }
 
-func (a *App) TerminalDone() bool { return a.quitting }
+func (a *App) TerminalDone() bool {
+	return a.quitting || (a.privacy != nil && a.privacy.vimDate != "")
+}
 
 func (a *App) TerminalSignal(msg tea.Msg) tea.Msg {
 	if a.privacy != nil && a.privacy.editor != nil {
