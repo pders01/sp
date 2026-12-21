@@ -14,6 +14,7 @@ import (
 	"github.com/pders01/sp/internal/editorcore"
 	"github.com/pders01/sp/internal/editorterminal"
 	"github.com/pders01/sp/internal/embeddedvim"
+	"github.com/pders01/sp/internal/privateedit"
 	"github.com/pders01/sp/internal/scratchpad"
 	"github.com/pders01/sp/internal/tui"
 	"github.com/spf13/cobra"
@@ -31,7 +32,11 @@ type memoryEditDeps struct {
 }
 
 func newEditCommand(factory managerFactory) *cobra.Command {
-	return newEditCommandWith(factory, memoryEditDeps{
+	return newEditCommandWith(factory, defaultMemoryDeps())
+}
+
+func defaultMemoryDeps() memoryEditDeps {
+	return memoryEditDeps{
 		terminal: editorterminal.CheckTerminal,
 		assets:   embeddedvim.CheckBundledAssets,
 		unlock: func(m *scratchpad.Manager, in, out *os.File) error {
@@ -49,7 +54,7 @@ func newEditCommand(factory managerFactory) *cobra.Command {
 			printConfigurationNotices(os.Stderr, notices)
 			return editPrivateAndSave(m, date, cfg.UI.Theme)
 		},
-	})
+	}
 }
 
 // Fault seams are local to command construction, never user flags/environment.
@@ -126,15 +131,7 @@ func newEditCommandWith(factory managerFactory, d memoryEditDeps) *cobra.Command
 			if choice == "builtin" {
 				return d.builtin(mgr, date)
 			}
-			if _, err := fmt.Fprintln(out, "Experimental Vim: in-process capability isolation, not OS enforcement. Private-note limit: 1 MiB."); err != nil {
-				return errors.New("private editor: output unavailable")
-			}
-			if !mgr.IsUnlocked() {
-				if err := d.unlock(mgr, in, out); err != nil {
-					return errors.New("private editor: unlock did not complete")
-				}
-			}
-			return runOwnedMemoryEdit(cmd.Context(), mgr, date, in, out, d)
+			return runStandaloneVim(cmd.Context(), mgr, date, in, out, d)
 		},
 	}
 	cmd.Flags().StringVar(&choice, "editor", "", "Private editor: builtin or experimental vim; unset follows editor.private in config")
@@ -146,35 +143,43 @@ func newEditCommandWith(factory managerFactory, d memoryEditDeps) *cobra.Command
 // editor, no plaintext files, and the same experimental notice and recovery
 // ownership. Plaintext editing and the normal sp defaults are unchanged.
 func editPrivateVim(mgr *scratchpad.Manager, date string) error {
-	if err := embeddedvim.CheckBundledAssets(); err != nil {
+	d := defaultMemoryDeps()
+	if err := d.assets(); err != nil {
 		return err
 	}
-	if err := editorterminal.CheckTerminal(os.Stdin, os.Stdout); err != nil {
+	if err := d.terminal(os.Stdin, os.Stdout); err != nil {
 		return err
 	}
 	if date == "" {
 		date = time.Now().Format("2006-01-02")
 	}
-	if _, err := fmt.Fprintln(os.Stdout, "Experimental Vim: in-process capability isolation, not OS enforcement. Private-note limit: 1 MiB."); err != nil {
+	return runStandaloneVim(context.Background(), mgr, date, os.Stdin, os.Stdout, d)
+}
+
+func runStandaloneVim(ctx context.Context, mgr *scratchpad.Manager, date string, in, out *os.File, d memoryEditDeps) error {
+	if _, err := fmt.Fprintln(out, "Experimental Vim: in-process capability isolation, not OS enforcement. Private-note limit: 1 MiB."); err != nil {
 		return errors.New("private editor: output unavailable")
 	}
 	if !mgr.IsUnlocked() {
-		if err := unlockPrivateInteractive(mgr, os.Stdin, os.Stderr, tui.ThemePrefAuto, "Unlock notes"); err != nil {
+		if err := d.unlock(mgr, in, out); err != nil {
 			return errors.New("private editor: unlock did not complete")
 		}
 	}
-	return runOwnedMemoryEdit(context.Background(), mgr, date, os.Stdin, os.Stdout, memoryEditDeps{
-		run:    editorterminal.RunInMemory,
-		resume: editorterminal.ResumeInMemory,
-		await:  awaitMemoryRecovery,
-	})
+	result, err := runOwnedMemoryEdit(ctx, mgr, date, in, out, d)
+	for _, artifact := range result.Recoveries {
+		fmt.Fprintln(out, "Encrypted recovery:", artifact.Path)
+	}
+	if result.MayHaveLostEdits {
+		fmt.Fprintln(out, "Known-copy recovery completed; unacknowledged edits may have been lost with your consent.")
+	}
+	return err
 }
 
 func memoryReportHeld(r editorterminal.Report) bool {
 	return r.PendingInput || len(r.RetainedInput()) != 0 || (r.Editor != nil && !r.Editor.Retained().Editor.Closed)
 }
 
-func runOwnedMemoryEdit(ctx context.Context, mgr *scratchpad.Manager, date string, in, out *os.File, d memoryEditDeps) error {
+func runOwnedMemoryEdit(ctx context.Context, mgr *scratchpad.Manager, date string, in, out *os.File, d memoryEditDeps) (privateedit.Result, error) {
 	// Own catchable termination across the gaps between terminal programs too.
 	// HUP/TERM/EOF must not abandon the draft while waiting for recovery input.
 	signals := make(chan os.Signal, 8)
@@ -190,16 +195,10 @@ func runOwnedMemoryEdit(ctx context.Context, mgr *scratchpad.Manager, date strin
 		report, err = d.resume(context.Background(), options, report)
 		runtime.KeepAlive(mgr)
 	}
-	for _, artifact := range report.Outcome.Recoveries {
-		fmt.Fprintln(out, "Encrypted recovery:", artifact.Path)
-	}
-	if report.Outcome.MayHaveLostEdits {
-		fmt.Fprintln(out, "Known-copy recovery completed; unacknowledged edits may have been lost with your consent.")
-	}
 	if err != nil {
-		return errors.New("private editor did not complete normally; review any encrypted recovery reported above")
+		return report.Outcome, errors.New("private editor did not complete normally; review any reported encrypted recovery")
 	}
-	return nil
+	return report.Outcome, nil
 }
 
 // Canonical terminal input only. EOF/closed output is not loss consent. Wait for
