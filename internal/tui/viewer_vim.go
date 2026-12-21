@@ -34,7 +34,7 @@ func (a *App) RunSession(run func(*App) error, vim func(string) (privateedit.Res
 			if a.recoveryWarnings == nil {
 				a.recoveryWarnings = make(map[string]string)
 			}
-			a.recoveryWarnings[date] = date + ": known-copy recovery completed; unacknowledged edits may have been lost with your consent."
+			a.recoveryWarnings[date] = date + ": recovered the available text. Your latest edits may be missing."
 		}
 		// Vim relocks on shutdown (including EOF, signals and Ctrl+Q/Z).
 		// Never start another reader after terminal loss or a shutdown request.
@@ -48,15 +48,15 @@ func (a *App) RunSession(run func(*App) error, vim func(string) (privateedit.Res
 func (a *App) finishVim(date string, result privateedit.Result) {
 	switch {
 	case result.MayHaveLostEdits:
-		a.setPrivacyStatus("Known-copy recovery completed; some edits may have been lost.")
+		a.setPrivacyStatus("Recovered the available text. Your latest edits may be missing.")
 	case result.DurabilityUnconfirmed:
-		a.setPrivacyStatus("Saved; durability unconfirmed. Check storage and recovery.")
+		a.setPrivacyStatus("Note written; disk sync unconfirmed. Check storage and recovery.")
 	case len(result.Recoveries) != 0:
-		a.setPrivacyStatus("Encrypted recovery retained. See sp privacy recover --list.")
+		a.setPrivacyStatus("Encrypted draft saved. See sp privacy recover --list.")
 	case result.Published:
 		a.setPrivacyStatus("Private note saved.")
 	default:
-		a.setPrivacyStatus("No editor changes saved.")
+		a.setPrivacyStatus("No changes saved.")
 	}
 	// A checkpoint remains published even after a later cancellation. Re-read
 	// the store rather than putting the editor's last draft in the notebook.

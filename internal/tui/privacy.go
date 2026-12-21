@@ -182,7 +182,7 @@ func (a *App) unlockFor(intent unlockIntent) tea.Cmd {
 		return nil
 	}
 	if a.privacy.hooks.IsUnlocked != nil && a.privacy.hooks.IsUnlocked() {
-		a.setPrivacyStatus("Private notes are unlocked for this SP process.")
+		a.setPrivacyStatus("Already unlocked.")
 		return nil
 	}
 	input := newPrivatePassphraseInput()
@@ -295,7 +295,7 @@ func (a *App) finishPrivateUnlock(err error) tea.Cmd {
 		a.openPrivateTemplates(intent.date)
 		return nil
 	}
-	a.setPrivacyStatus("Private notes unlocked for this SP process.")
+	a.setPrivacyStatus("Private notes unlocked.")
 	return nil
 }
 
@@ -492,9 +492,9 @@ func (a *App) updateUnlock(msg tea.Msg) tea.Cmd {
 			if details == "" {
 				details = p.unlockFailure
 			}
-			details += "\nUnlock lasts for this process. Do not enter the passphrase into an agent chat."
+			details += "\nNotes stay unlocked until you lock or quit SP."
 			if p.standaloneUnlock {
-				details += "\nEscape or an empty submission cancels this operation without loading a note."
+				details += "\nPress Esc or leave the passphrase empty to cancel."
 			}
 			p.keyHelp = newKeyHelp(a.unlockTitle(), unlockBindings(), details, a.nb.width, a.nb.height)
 			return nil

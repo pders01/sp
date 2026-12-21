@@ -190,7 +190,7 @@ func (m *model) update(message tea.Msg) tea.Cmd {
 		return m.next()
 	}
 	if _, bad := terminal.Rejection(message); bad {
-		m.status = "Input rejected; re-enter the complete event."
+		m.status = "Input rejected. Try again."
 		return nil
 	}
 	switch msg := message.(type) {
@@ -225,7 +225,7 @@ func (m *model) update(message tea.Msg) tea.Cmd {
 				return nil
 			}
 			m.phase = "error"
-			m.status = "Editor fault; draft remains owned. K: known-copy recovery."
+			m.status = "Editor stopped. Press K for recovery options."
 			m.lastOp = "fault"
 			return nil
 		}
@@ -247,7 +247,7 @@ func (m *model) update(message tea.Msg) tea.Cmd {
 
 func (m *model) enqueue(event Input) {
 	if m.held != nil || m.inputPaused {
-		m.status = "Input paused; prior events and the last accepted event remain owned."
+		m.status = "Input paused. New keys are ignored."
 		return
 	}
 	size := len(event.Text)
@@ -256,7 +256,7 @@ func (m *model) enqueue(event Input) {
 	}
 	if len(m.queue) >= maxQueueEvents || size > maxQueueBytes {
 		m.inputPaused = true
-		m.status = "Input queue full; last accepted event remains at the FIFO tail."
+		m.status = "Input paused. Wait before typing more."
 		// One bounded overflow event is owned in order, never retried ahead of
 		// older input. Further events are rejected visibly until this drains.
 		m.queue = append(m.queue, event)
@@ -312,7 +312,7 @@ func (m *model) key(k tea.KeyMsg) tea.Cmd {
 				return nil
 			}
 			if m.quarantined() {
-				m.status = "Retained input cannot be replayed or resolved here. K: confirmed possible-loss recovery."
+				m.status = "Some input couldn't be restored. Press K for recovery options."
 				return nil
 			}
 			if m.lastOp == "retry-input" && m.held != nil && !m.held.Partial {
@@ -565,13 +565,13 @@ func (m *model) finished(r jobMsg) tea.Cmd {
 				return tea.Quit
 			}
 			m.phase = "error"
-			m.status = "Startup failed; owner retained. K: known-copy recovery."
+			m.status = "Couldn't open the editor. Press K for recovery options."
 			return nil
 		}
 		if m.reopening {
 			m.phase = "error"
 			m.lastOp = "transport"
-			m.status = "Prior terminal failed; owner/input retained. K: confirmed possible-loss recovery."
+			m.status = "Terminal interrupted. Press K for recovery options."
 			if m.quarantined() {
 				return m.watchFrame()
 			}
@@ -590,7 +590,7 @@ func (m *model) finished(r jobMsg) tea.Cmd {
 			state := m.editor.Retained().Editor
 			if !state.LatestUnknown && state.Fault == nil && !state.Closed && !state.Mirror.Frozen {
 				m.phase = "editing"
-				m.status = "Input rejected before editing; document unchanged. Reduce input and try again."
+				m.status = "Input rejected. Try a smaller amount."
 				return m.next()
 			}
 		}
@@ -671,7 +671,7 @@ func (m *model) finished(r jobMsg) tea.Cmd {
 			return m.resumed()
 		}
 		m.phase = "error"
-		m.status = "Resume remains unresolved; draft retained."
+		m.status = "Couldn't resume editing. Press R to retry."
 		return nil
 	case "resolve-input":
 		if m.quarantined() {
@@ -683,14 +683,17 @@ func (m *model) finished(r jobMsg) tea.Cmd {
 				receipt := m.editor.InputReceipt()
 				if !receipt.Known || receipt.RequestID <= m.heldBefore {
 					m.phase = "error"
-					m.status = "Input acknowledgement unknown; event retained."
+					m.status = "Some input may be missing. Press R to check before typing more."
 					return nil
 				}
 				if receipt.AcceptedBytes != receipt.RequestedBytes {
 					m.held.Partial = receipt.AcceptedBytes != 0
 					m.phase = "error"
 					m.lastOp = "retry-input"
-					m.status = "Input was not fully queued; event retained."
+					m.status = "Input wasn't accepted. Press R to retry."
+					if m.held.Partial {
+						m.status = "Only part of the input was accepted. Don't retype it."
+					}
 					return nil
 				}
 			}
@@ -715,7 +718,7 @@ func (m *model) resumed() tea.Cmd {
 	m.waitingFreeze = false
 	m.phase = "editing"
 	m.reopening, m.transportRecovery = false, false
-	m.status = "Editing resumed; old queued keys discarded."
+	m.status = "Editing resumed. Pending keys were discarded."
 	return tea.Batch(m.watchAction(), m.next())
 }
 
@@ -723,12 +726,12 @@ func failureStatus(kind string, err error, facts privateedit.Result) string {
 	status := errorStatus(err)
 	uncertain := errors.Is(err, scratchpad.ErrDurabilityUnconfirmed)
 	if uncertain && (kind == "cancel" || kind == "known") {
-		status = "Encrypted recovery published; durability unconfirmed. Owner retained. R retry."
+		status = "Encrypted recovery written; disk sync unconfirmed. Press R to retry."
 	}
 	if facts.Published && ((kind != "finish" && kind != "save") || !uncertain) {
-		prefix := "Earlier note publication succeeded. "
+		prefix := "Earlier changes saved. "
 		if facts.DurabilityUnconfirmed {
-			prefix = "Published; durability unconfirmed. "
+			prefix = "Note written; disk sync unconfirmed. "
 		}
 		status = prefix + status
 	}
@@ -738,18 +741,18 @@ func failureStatus(kind string, err error, facts privateedit.Result) string {
 func errorStatus(err error) string {
 	switch {
 	case errors.Is(err, scratchpad.ErrConflict):
-		return "Conflict: latest save rejected; stored bytes preserved. R retry, N resume, C encrypted cancel."
+		return "Conflict: latest save rejected. R retry, N resume, C recover and close."
 	case errors.Is(err, scratchpad.ErrPrivacyPolicyChanged):
-		return "Privacy policy changed; plaintext save refused. C encrypted cancel."
+		return "Privacy settings changed. Save blocked. C recover and close."
 	case errors.Is(err, scratchpad.ErrLocked):
-		return "Authentication changed/locked; save refused. C encrypted cancel."
+		return "Session changed or locked. Save blocked. C recover and close."
 	case errors.Is(err, scratchpad.ErrDurabilityUnconfirmed):
-		return "Published; durability unconfirmed. R retry, C encrypted recovery."
+		return "Note written; disk sync unconfirmed. R retry, C encrypted recovery."
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, editorcore.ErrPending):
-		return "Operation pending; original request retained. R resolve; do not resend."
+		return "Still waiting. Press R to check. Don't repeat the action."
 	case errors.Is(err, editorcore.ErrBackpressure):
-		return "Input backpressure: event retained. R retries only after zero acceptance."
+		return "Input paused. Press R to check or retry."
 	default:
-		return "Operation failed; draft remains owned. R retry/resolve, C encrypted cancel, K known copies."
+		return "Couldn't finish. R retry, C recover and close, K recovery options."
 	}
 }

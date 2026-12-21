@@ -41,8 +41,8 @@ func TestModalViewHasNoPersistentChromeOrPerKeyBusyFlash(t *testing.T) {
 		t.Fatal("ordinary keystroke flashed a busy footer")
 	}
 	m.phase = "working"
-	if !strings.Contains(m.View(), "draft remains owned") {
-		t.Fatal("lifecycle work hid ownership feedback")
+	if !strings.Contains(m.View(), "Working…") {
+		t.Fatal("editor did not indicate work in progress")
 	}
 }
 
@@ -56,10 +56,10 @@ func TestMinimalNoticeUsesModeRowAndPreservesActivePrompt(t *testing.T) {
 	m.editor = &selectionFrameEditor{fakeEditor: fixtureEditor(), frame: editorcore.Frame{
 		Width: 39, Height: 10, Lines: lines, StatusRow: &statusRow, CursorRow: 9, CursorColumn: 11,
 	}}
-	m.status = "Operation failed; draft remains owned. R retry/resolve, C encrypted cancel, K known copies."
+	m.status = errorStatus(editorcore.ErrUnsupported)
 	rows := assertCanvas(t, m.View(), 39, 10)
 	prose := strings.Join(strings.Fields(strings.Join(rows[6:9], " ")), " ")
-	if !strings.Contains(prose, "K known copies.") || !strings.HasPrefix(ansi.Strip(rows[9]), ":unfinished") || !strings.Contains(rows[0], testPrivate) {
+	if !strings.Contains(prose, "K recovery options.") || !strings.HasPrefix(ansi.Strip(rows[9]), ":unfinished") || !strings.Contains(rows[0], testPrivate) {
 		t.Fatal("on-demand notice hid choices, prompt or unrelated document rows")
 	}
 	m.status = ""
@@ -110,7 +110,7 @@ func TestCanvasModalAndTinyTransitionsClearPriorContentWithinBounds(t *testing.T
 		m.phase = phase
 		view := m.View()
 		assertCanvas(t, view, 79, 24)
-		if strings.Contains(view, testPrivate) || !strings.Contains(view, "Physical Y") {
+		if strings.Contains(view, testPrivate) || !strings.Contains(view, "Y: keep encrypted copy") {
 			t.Fatal("modal exposed stale document or hid physical consent")
 		}
 	}

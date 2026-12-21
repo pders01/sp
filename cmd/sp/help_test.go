@@ -24,7 +24,7 @@ func TestHelpIsCompactAndDoesNotOpenStore(t *testing.T) {
 		},
 		{
 			name: "edit", args: []string{"edit", "--help"}, max: 700,
-			want: []string{"sp edit [YYYY-MM-DD]", "--editor", "vim", "experimental", "unchanged"},
+			want: []string{"sp edit [YYYY-MM-DD]", "--editor", "vim", "experimental", "1 MiB", "editor.private"},
 		},
 		{
 			name: "privacy", args: []string{"privacy", "--help"}, max: 550,

@@ -131,7 +131,7 @@ func TestPrivacySessionCancelWaitsAndLocksSuccessfulKDF(t *testing.T) {
 	if f.app.privacy.job != job || !job.cancelRequested || f.app.privacy.editor != nil || f.app.privacy.intent != (unlockIntent{}) || f.locks.Load() != 0 {
 		t.Fatal("cancel must retain ownership and block actions until KDF completion")
 	}
-	if !strings.Contains(f.app.View(), "waiting for key derivation") {
+	if !strings.Contains(f.app.View(), "Cancelling") {
 		t.Fatal("cancellation wait is not visible")
 	}
 	privacySessionComplete(f, job, nil)

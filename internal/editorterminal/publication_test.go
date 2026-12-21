@@ -45,7 +45,7 @@ func uncertainModel(t *testing.T) (*model, *fakeEditor) {
 	if m.phase != "error" || !e.r.Result.Published || !e.r.Result.DurabilityUnconfirmed || e.r.Editor.Closed || e.r.Baseline != e.r.Editor.Mirror.Text {
 		t.Fatal("uncertain publication lost ownership or advanced baseline")
 	}
-	if strings.Count(m.status, "Published;") != 1 {
+	if strings.Count(m.status, "Note written;") != 1 {
 		t.Fatal("uncertain publication status duplicated or absent")
 	}
 	return m, e
@@ -69,7 +69,7 @@ func TestTerminalUncertainPublicationConflictCanResumeAndRecover(t *testing.T) {
 	baseline := e.r.Baseline
 	e.finishErr = scratchpad.ErrConflict
 	runJob(t, m, apply(m, physical('r')))
-	if !strings.Contains(m.status, "Published; durability unconfirmed") || !strings.Contains(m.status, "Conflict:") || strings.Contains(m.status, "not saved") {
+	if !strings.Contains(m.status, "Note written; disk sync unconfirmed") || !strings.Contains(m.status, "Conflict:") || strings.Contains(m.status, "not saved") {
 		t.Fatal("conflict erased earlier publication facts")
 	}
 	cmd := apply(m, physical('n'))
@@ -95,12 +95,12 @@ func TestTerminalUncertainPublicationConflictCanResumeAndRecover(t *testing.T) {
 func TestTerminalRecoveryUncertaintyIsNotNoteSaveReceipt(t *testing.T) {
 	for _, kind := range []string{"cancel", "known"} {
 		status := failureStatus(kind, scratchpad.ErrDurabilityUnconfirmed, privateedit.Result{})
-		if !strings.Contains(status, "Encrypted recovery published") || strings.Contains(status, "note publication succeeded") {
+		if !strings.Contains(status, "Encrypted recovery written; disk sync unconfirmed") || strings.Contains(status, "Earlier changes saved") || strings.Contains(status, "Note written") {
 			t.Fatal("recovery uncertainty confused with note publication")
 		}
 	}
 	status := failureStatus("cancel", scratchpad.ErrDurabilityUnconfirmed, privateedit.Result{Published: true})
-	if !strings.Contains(status, "Earlier note publication succeeded") || !strings.Contains(status, "Encrypted recovery published") {
+	if !strings.Contains(status, "Earlier changes saved") || !strings.Contains(status, "Encrypted recovery written; disk sync unconfirmed") {
 		t.Fatal("recovery uncertainty erased independent earlier note publication")
 	}
 }

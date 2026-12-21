@@ -56,12 +56,12 @@ func (m *model) View() string {
 			body[row] = clip(rows[row], w)
 		}
 	} else {
-		body[0] = "Starting isolated editor..."
+		body[0] = "Opening note…"
 	}
 	status := m.status
 	if m.forwardEditorControls {
 		if m.busy && m.phase != "editing" && m.editor != nil {
-			status = "Working; draft remains owned."
+			status = "Working…"
 		}
 		// Reuse the frame's designated status row, leaving an active prompt
 		// intact. Normal editing adds no header, footer or shortcut guide.
@@ -75,13 +75,10 @@ func (m *model) View() string {
 		lines = append(lines, body...)
 	} else {
 		lines = append(lines, body...)
-		if status == "" {
-			status = "Draft remains owned until saved or recovered."
+		if m.busy && status == "" {
+			status = "Working…"
 		}
-		if m.busy {
-			status = "Working; operation remains owned until settled. " + status
-		}
-		lines = append(lines, status, "Physical y/n only in confirmation.")
+		lines = append(lines, status, "")
 	}
 	return terminalCanvas(lines, width, m.height)
 }
@@ -90,15 +87,15 @@ func (m *model) View() string {
 // A dedicated modal keeps the entire loss warning and physical choices visible
 // even at the minimum supported 40x10 terminal size.
 func (m *model) confirmationView(width int) string {
-	warning := "Recover changed or durability-unconfirmed text as encrypted recovery, then close?"
-	no := "Physical N: resume editing"
+	warning := "Keep an encrypted recovery copy of this draft and close?"
+	no := "N: resume editing"
 	if m.phase == "known-confirm" {
-		warning = "Latest edits may be missing. Pending keys will be discarded. Recover known copies and close? Missing edits can be lost."
-		no = "Physical N: keep owner; go back"
+		warning = "Recover the available text and close? Pending keys will be discarded. Your latest edits may be lost."
+		no = "N: go back"
 	}
 	lines := []string{"SP · Confirm", ""}
 	lines = append(lines, strings.Split(ansi.Wrap(warning, width, ""), "\n")...)
-	lines = append(lines, "", "Physical Y: recover encrypted + close", no, "Pasted text never confirms.")
+	lines = append(lines, "", "Y: keep encrypted copy and close", no, "Type Y or N. Paste won't confirm.")
 	return strings.Join(lines, "\n")
 }
 

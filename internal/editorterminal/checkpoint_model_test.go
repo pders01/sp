@@ -119,7 +119,7 @@ func TestCheckpointModelFailureRequiresExplicitRetryAndRetainsPublicationTruth(t
 			if m.phase != "error" || m.lastOp != "save" || m.epoch != oldEpoch || len(e.saves) != 1 || e.resumes != 0 || e.r.Result.Published != uncertain || e.r.Result.DurabilityUnconfirmed != uncertain || e.r.Editor.Closed || strings.Contains(m.status, "Saved encrypted.") {
 				t.Fatal("failed save hid facts, resumed or closed")
 			}
-			if uncertain && !strings.Contains(m.status, "Published; durability unconfirmed") {
+			if uncertain && !strings.Contains(m.status, "Note written; disk sync unconfirmed") {
 				t.Fatal("unconfirmed save was reported as unpublished or durable")
 			}
 			for _, event := range []tea.Msg{frameMsg{}, tea.WindowSizeMsg{Width: 90, Height: 25}, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}, Paste: true}} {
@@ -175,7 +175,7 @@ func TestCheckpointModelResumeFailureDoesNotReportNotSaved(t *testing.T) {
 	e.resumeErr = editorcore.ErrPending
 	oldEpoch := m.epoch
 	runJob(t, m, apply(m, actionMsg{epoch: oldEpoch, kind: "save"}))
-	if m.phase != "error" || m.lastOp != "save" || m.epoch != oldEpoch || e.r.Editor.Closed || !e.r.Result.Published || e.r.Result.DurabilityUnconfirmed || e.r.Baseline != testPrivate || !strings.Contains(m.status, "Earlier note publication succeeded") || strings.Contains(m.status, "Saved encrypted.") {
+	if m.phase != "error" || m.lastOp != "save" || m.epoch != oldEpoch || e.r.Editor.Closed || !e.r.Result.Published || e.r.Result.DurabilityUnconfirmed || e.r.Baseline != testPrivate || !strings.Contains(m.status, "Earlier changes saved") || strings.Contains(m.status, "Saved encrypted.") {
 		t.Fatal("failed auto-resume hid durable publication or claimed resumed editing")
 	}
 	runJob(t, m, apply(m, physical('n')))
@@ -193,7 +193,7 @@ func TestCheckpointModelConflictPreservesEarlierPublicationTruth(t *testing.T) {
 	e.r.Editor.Mirror.Frozen = true
 	e.saveErrs = []error{scratchpad.ErrConflict}
 	runJob(t, m, apply(m, actionMsg{epoch: m.epoch, kind: "save"}))
-	if m.phase != "error" || !e.r.Result.Published || e.r.Baseline != first || !strings.Contains(m.status, "Earlier note publication succeeded") || !strings.Contains(m.status, "latest save rejected") || strings.Contains(m.status, "Saved encrypted.") {
+	if m.phase != "error" || !e.r.Result.Published || e.r.Baseline != first || !strings.Contains(m.status, "Earlier changes saved") || !strings.Contains(m.status, "latest save rejected") || strings.Contains(m.status, "Saved encrypted.") {
 		t.Fatal("later conflict hid earlier checkpoint or claimed current draft saved")
 	}
 	runJob(t, m, apply(m, physical('c')))

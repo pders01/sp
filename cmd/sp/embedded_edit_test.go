@@ -160,6 +160,24 @@ func TestMemoryEditCancelledBeforeAdmissionDoesNotOpenStore(t *testing.T) {
 	}
 }
 
+func TestStandaloneVimNoOutputOnCleanExit(t *testing.T) {
+	out, err := os.CreateTemp(t.TempDir(), "output")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	d := memoryDeps(t)
+	d.run = func(context.Context, editorterminal.Options) (editorterminal.Report, error) {
+		return editorterminal.Report{Outcome: privateedit.Result{Closed: true, Published: true}}, nil
+	}
+	if err := runStandaloneVim(t.Context(), memoryFixture(t), memoryDate, os.Stdin, out, d); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := out.Stat(); err != nil || info.Size() != 0 {
+		t.Fatal("an ordinary Vim edit should leave no messages in the shell")
+	}
+}
+
 func TestMemoryEditRealBundledLifecycle(t *testing.T) {
 	for _, scenario := range []string{"checkpoint", "cancel", "relock", "conflict"} {
 		t.Run(scenario, func(t *testing.T) {

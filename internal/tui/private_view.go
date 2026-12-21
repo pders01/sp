@@ -40,12 +40,7 @@ func (a *App) unlockView() string {
 	if width < 24 || height < minimum {
 		return smallTerminal(a.unlockTitle(), width, height, 24, minimum, "F1: help · Esc: "+a.unlockExitLabel())
 	}
-	date := a.selectedDate()
-	caption := "Session only"
-	if date != "" {
-		caption += " · " + date
-	}
-	return screenView(a.unlockTitle(), caption, body, footer, palette, width, height)
+	return screenView(a.unlockTitle(), a.selectedDate(), body, footer, palette, width, height)
 }
 
 // A form is supported only when its field, current error and actions are all
@@ -61,22 +56,20 @@ func (a *App) unlockLayout() (bodyText, footerText string, minimumHeight int) {
 		frames := spinner.Dot.Frames
 		status := "Unlocking your notes…"
 		if p.job.cancelRequested {
-			status = "Cancelling unlock; waiting for key derivation…"
+			status = "Cancelling unlock…"
 		}
-		body = []string{"", lipgloss.NewStyle().PaddingLeft(2).Render(palette.Header.Render(wrap(frames[p.job.frame%len(frames)] + " " + status))), "", lipgloss.NewStyle().PaddingLeft(2).Render(palette.MutedText.Render(wrap("SP waits for key derivation before releasing this operation.")))}
-		actions = []helpEntry{{keys: "Esc", label: "cancel and wait", visible: true}}
+		body = []string{"", lipgloss.NewStyle().PaddingLeft(2).Render(palette.Header.Render(wrap(frames[p.job.frame%len(frames)] + " " + status)))}
+		actions = []helpEntry{{keys: "Esc", label: "cancel", visible: !p.job.cancelRequested}}
 	} else {
 		fieldWidth := max(1, min(48, width-4))
 		p.prompt.Width = max(1, fieldWidth-lipgloss.Width(p.prompt.Prompt)-1)
-		body = []string{"", "  " + palette.Title.Render("Enter your passphrase"), "", "  " + p.prompt.View()}
+		body = []string{"", "  " + p.prompt.View()}
 		message := p.promptErr
 		if message == "" && p.unlockFailure != "" {
 			message = "Unlock failed. Try again; F1 shows details."
 		}
 		if message != "" {
 			body = append(body, "", lipgloss.NewStyle().PaddingLeft(2).Render(palette.ErrorMessage.Render(ansi.Wrap(safeMarkdownDisplay(message), max(1, width-4), ""))))
-		} else {
-			body = append(body, "", lipgloss.NewStyle().PaddingLeft(2).Render(palette.MutedText.Render(wrap("Unlock lasts until you lock or close SP."))))
 		}
 		actions = []helpEntry{{keys: "Enter", label: "unlock", visible: true}, {keys: "Esc", label: a.unlockExitLabel(), visible: true}, {keys: "F1", label: "help", visible: true}}
 	}

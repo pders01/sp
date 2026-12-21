@@ -90,12 +90,12 @@ func TestTerminalConfirmationWarningsFitMinimumSupportedGeometry(t *testing.T) {
 				}
 			}
 			prose := strings.Join(strings.Fields(view), " ") // App-owned prose only.
-			for _, required := range []string{"Physical Y: recover encrypted + close", "Physical N:", "Pasted text never confirms."} {
+			for _, required := range []string{"Y: keep encrypted copy and close", "N:", "Type Y or N. Paste won't confirm."} {
 				if !strings.Contains(prose, required) {
 					t.Fatal("physical choices hidden")
 				}
 			}
-			if phase == "known-confirm" && (!strings.Contains(prose, "Latest edits may be missing.") || !strings.Contains(prose, "Missing edits can be lost.")) {
+			if phase == "known-confirm" && (!strings.Contains(prose, "Pending keys will be discarded.") || !strings.Contains(prose, "Your latest edits may be lost.")) {
 				t.Fatal("possible-loss warning hidden")
 			}
 		}

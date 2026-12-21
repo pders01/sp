@@ -236,7 +236,7 @@ func (e *privateEditor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyMsg); ok {
 		if helpRequested(key, false) {
 			e.confirm = false
-			details := e.input.Status() + "\n" + e.status + "\n" + e.saveCaption + "\nNo plaintext temporary editor file is created. Saving follows the store's current privacy policy."
+			details := e.input.Status() + "\n" + e.status + "\n" + e.saveCaption
 			e.keyHelp = newKeyHelp("Write · "+e.date, privateEditorBindings(e.canRelock), details, e.width, e.height)
 			if e.status != "" {
 				e.keyHelp.viewport.GotoBottom()

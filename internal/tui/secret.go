@@ -41,7 +41,7 @@ type secretScreen struct {
 func newSecretScreen(options SecretOptions) *secretScreen {
 	title, label := options.Title, options.Label
 	if title == "" {
-		title = "Collect passphrase"
+		title = "Passphrase"
 	}
 	if label == "" {
 		label = "Passphrase"
@@ -144,7 +144,7 @@ func (s *secretScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		switch key.Type {
 		case tea.KeyF1:
-			s.keyHelp = newKeyHelp(s.title, secretBindings(), s.details+"\nCollection only: no unlock or save. Do not enter passphrases into agent chats.", s.width, s.height)
+			s.keyHelp = newKeyHelp(s.title, secretBindings(), s.details, s.width, s.height)
 			return s, nil
 		case tea.KeyEsc, tea.KeyCtrlC:
 			s.clear()
@@ -197,7 +197,7 @@ func (s *secretScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func secretBindings() []helpEntry {
 	return []helpEntry{
 		{keys: "Enter", label: "accept exact passphrase; empty input cancels", visible: true},
-		{keys: "Esc/Ctrl+C", label: "cancel collection", visible: true},
+		{keys: "Esc/Ctrl+C", label: "cancel", visible: true},
 		{keys: "←/→ Home/End", label: "move within masked input", visible: true},
 		{keys: "Backspace/Delete", label: "delete previous/next character", visible: true},
 		{keys: "Ctrl+U/Ctrl+K", label: "delete before/after cursor", visible: true},
@@ -210,14 +210,13 @@ func secretBindings() []helpEntry {
 func (s *secretScreen) layout() (body, footer string, minimum int) {
 	wrap := func(text string) string { return ansi.Wrap(text, max(1, s.width-4), "") }
 	s.prompt.Width = max(1, min(48, s.width-4)-lipgloss.Width(s.prompt.Prompt)-1)
-	lines := []string{"", s.palette.Title.Render("Enter your passphrase"), "", s.prompt.View()}
+	lines := []string{"", s.prompt.View()}
 	if s.notice != "" {
 		lines = append(lines, "", s.palette.ErrorMessage.Render(wrap(s.notice)))
 	}
 	if s.details != "" {
 		lines = append(lines, "", s.palette.MutedText.Render(wrap(s.details)))
 	}
-	lines = append(lines, "", s.palette.MutedText.Render(wrap("Collection only; nothing is unlocked or saved.")))
 	body = lipgloss.NewStyle().PaddingLeft(2).Render(strings.Join(lines, "\n"))
 	footer = screenFooter([]helpEntry{
 		{keys: "Enter", label: "accept", visible: true},

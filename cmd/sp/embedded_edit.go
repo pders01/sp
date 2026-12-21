@@ -65,8 +65,8 @@ func newEditCommandWith(factory managerFactory, d memoryEditDeps) *cobra.Command
 	var choice string
 	cmd := &cobra.Command{
 		Use:   "edit [YYYY-MM-DD]",
-		Short: "Edit encrypted private notes with an explicit in-memory editor",
-		Long:  "Edit one encrypted private note. --editor=vim opts into the experimental bundled Vim engine; unset follows editor.private in the configuration file. Plaintext editing is unchanged. No external editor is used.",
+		Short: "Edit an encrypted note",
+		Long:  "Edit an encrypted note for today or a specific date. The experimental Vim editor supports notes up to 1 MiB.",
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) > 1 {
 				return errors.New("edit accepts at most one YYYY-MM-DD date")
@@ -134,14 +134,11 @@ func newEditCommandWith(factory managerFactory, d memoryEditDeps) *cobra.Command
 			return runStandaloneVim(cmd.Context(), mgr, date, in, out, d)
 		},
 	}
-	cmd.Flags().StringVar(&choice, "editor", "", "Private editor: builtin or experimental vim; unset follows editor.private in config")
+	cmd.Flags().StringVar(&choice, "editor", "", "builtin or vim (defaults to editor.private)")
 	return cmd
 }
 
-// editPrivateVim edits date (today when empty) with the experimental bundled
-// Vim engine, mirroring the `sp edit --editor=vim` admission flow: no external
-// editor, no plaintext files, and the same experimental notice and recovery
-// ownership. Plaintext editing and the normal sp defaults are unchanged.
+// editPrivateVim runs the bundled editor for bare sp.
 func editPrivateVim(mgr *scratchpad.Manager, date string) error {
 	d := defaultMemoryDeps()
 	if err := d.assets(); err != nil {
@@ -168,9 +165,6 @@ func viewerVim(mgr *scratchpad.Manager, d memoryEditDeps) func(string) (privatee
 }
 
 func runStandaloneVim(ctx context.Context, mgr *scratchpad.Manager, date string, in, out *os.File, d memoryEditDeps) error {
-	if _, err := fmt.Fprintln(out, "Experimental Vim: in-process capability isolation, not OS enforcement. Private-note limit: 1 MiB."); err != nil {
-		return errors.New("private editor: output unavailable")
-	}
 	if !mgr.IsUnlocked() {
 		if err := d.unlock(mgr, in, out); err != nil {
 			return errors.New("private editor: unlock did not complete")
@@ -181,7 +175,7 @@ func runStandaloneVim(ctx context.Context, mgr *scratchpad.Manager, date string,
 		fmt.Fprintln(out, "Encrypted recovery:", artifact.Path)
 	}
 	if result.MayHaveLostEdits {
-		fmt.Fprintln(out, "Known-copy recovery completed; unacknowledged edits may have been lost with your consent.")
+		fmt.Fprintln(out, "Recovered the available text. Your latest edits may be missing.")
 	}
 	return err
 }
@@ -201,7 +195,7 @@ func runOwnedMemoryEdit(ctx context.Context, mgr *scratchpad.Manager, date strin
 	for memoryReportHeld(report) {
 		// A failed terminal never authorizes losing live or uncertain input, manager
 		// relock or process exit. Reentry is physical and reuses this exact owner.
-		fmt.Fprintln(out, "Editor/input remains owned. Keep this process open. Press Enter to reopen recovery controls; K then physical y confirms possible-loss recovery.")
+		fmt.Fprintln(out, "Keep this window open. Press Enter to return to recovery. Some edits may be missing.")
 		d.await(in, out, signals)
 		report, err = d.resume(context.Background(), options, report)
 		runtime.KeepAlive(mgr)
@@ -227,9 +221,9 @@ func awaitMemoryRecovery(in, out *os.File, signals <-chan os.Signal) {
 			continue
 		}
 		if !errors.Is(err, io.EOF) {
-			fmt.Fprintln(out, "Recovery input unavailable; draft remains in this process.")
+			fmt.Fprintln(out, "Can't read input. Keep this window open.")
 		}
 		<-signals
-		fmt.Fprintln(out, "Draft still retained. Press Enter to try the same recovery screen again.")
+		fmt.Fprintln(out, "Press Enter to retry recovery.")
 	}
 }

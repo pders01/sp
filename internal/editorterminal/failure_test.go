@@ -123,7 +123,7 @@ func TestTerminalConflictRetainsEarlierPublicationTruth(t *testing.T) {
 	e.finishErr = scratchpad.ErrConflict
 	m.actionKind = "finish"
 	runJob(t, m, m.next())
-	if !strings.Contains(m.status, "Published; durability unconfirmed") || strings.Contains(m.status, "not saved") {
+	if !strings.Contains(m.status, "Note written; disk sync unconfirmed") || strings.Contains(m.status, "not saved") {
 		t.Fatal("latest conflict negated prior publication")
 	}
 }
