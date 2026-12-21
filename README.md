@@ -67,6 +67,7 @@ The calendar and notebook share these shortcuts. Editing keys depend on the edit
 | --- | --- |
 | `Enter` | Open the selected day or edit its note |
 | `e` / `i` | Edit the selected day |
+| `t` | Return to today without saving a page |
 | `d` | Jump to a `YYYY-MM-DD` date |
 | `c` | Read the day's shared updates |
 | `a` | Append template sections |

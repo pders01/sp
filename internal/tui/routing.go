@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"time"
+
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/pders01/sp/internal/terminal"
 )
@@ -147,6 +149,14 @@ func (a *App) viewerShortcut(key tea.KeyMsg) (bool, tea.Cmd) {
 		return false, nil
 	}
 	switch key.Runes[0] {
+	case 't', 'T':
+		if a.mode == ModeNotebook {
+			// A notebook may stay open past midnight. Never move a draft automatically.
+			a.nb.today = time.Now().Format(time.DateOnly)
+			a.nb.theme.SetStatus("Today. Enter/e: edit or create.", 0)
+			a.drillToNotebook(a.nb.today)
+			return true, nil
+		}
 	case 'd':
 		current := a.selectedDate()
 		if current == "" {

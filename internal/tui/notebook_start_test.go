@@ -3,6 +3,7 @@ package tui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -31,6 +32,19 @@ func TestNotebookStartupFallbacksAreExplicitAndDoNotInsertToday(t *testing.T) {
 			t.Fatalf("startup selected %s, status %q", n.GetCurrentPage(), n.theme.StatusText())
 		}
 		app.Close()
+	}
+}
+
+func TestNotebookTodayShortcutDoesNotPublish(t *testing.T) {
+	a := testViewerAt([]string{"2001-02-03"}, ModeNotebook, "2001-02-04")
+	defer a.Close()
+	a.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'t'}, Paste: true})
+	if a.nb.GetCurrentPage() != "2001-02-03" {
+		t.Fatal("paste moved the selection")
+	}
+	a.Update(privacyKey("t"))
+	if a.nb.GetCurrentPage() != time.Now().Format(time.DateOnly) || len(a.days.Dates()) != 1 {
+		t.Fatal("today shortcut used stale startup date or published an empty record")
 	}
 }
 

@@ -149,6 +149,7 @@ func (n *Notebook) keyBindings() []helpEntry {
 		{keys: "u", label: "unlock private notes for this process", visible: n.privacyEnabled && !privacyIsUnlocked(n.privacyState)},
 		{keys: "Ctrl+L", label: "lock session (seal open drafts first); not secure memory erasure", visible: n.canRelock},
 		{keys: "a", label: "choose template sections", visible: n.templatesAvailable && len(n.pages) > 0},
+		{keys: "t/T", label: "return to today", visible: n.dateJumpAvailable},
 		{keys: "d", label: "jump to a YYYY-MM-DD date (open day)", visible: n.dateJumpAvailable},
 		{keys: "Esc/Backspace", label: back, visible: true},
 		{keys: "Ctrl+T", label: "cycle theme", visible: true},

@@ -16,9 +16,9 @@ func (n *Notebook) announceStart() {
 	switch {
 	case date == "":
 	case date < n.today:
-		n.theme.SetStatus("No page for today; opened the newest earlier page.", 0)
+		n.theme.SetStatus("No page for today; opened the newest earlier page. Press t for today.", 0)
 	case date > n.today:
-		n.theme.SetStatus("Only future pages saved; opened the nearest future date.", 0)
+		n.theme.SetStatus("Only future pages saved; opened the nearest future date. Press t for today.", 0)
 	}
 }
 
