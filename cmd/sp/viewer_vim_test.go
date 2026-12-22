@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -102,8 +103,15 @@ func TestViewerVimUnlockOnceAndReturn(t *testing.T) {
 		t.Fatalf("session failed: %v; edits=%d segments=%d", err, edits, segments)
 	}
 	refs, err := mgr.ListRecoveries()
-	if err != nil || len(refs) != 1 || !refs[0].Encrypted || strings.Count(report.String(), refs[0].Path) != 1 || strings.Contains(report.String(), "originalX") {
-		t.Fatal("viewer did not report exactly one encrypted recovery after exit")
+	if err != nil || len(refs) != 1 || !refs[0].Encrypted {
+		t.Fatal("expected exactly one encrypted recovery on disk")
+	}
+	// WriteRecoveryReport uses %q, including escaped Windows path separators.
+	if strings.Count(report.String(), strconv.Quote(refs[0].Path)) != 1 {
+		t.Fatal("expected the quoted recovery path exactly once in the exit report")
+	}
+	if strings.Contains(report.String(), "originalX") {
+		t.Fatal("exit report exposed private note text")
 	}
 }
 
