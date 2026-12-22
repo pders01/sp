@@ -1,37 +1,26 @@
-# SP v0.25.0
+# SP v0.26.0
 
-This release focuses on faster notebook and calendar startup, more reliable
-navigation, and safer handling of interrupted edits. It does not change the
-daily note format, encryption scheme or default editor.
+You can now edit encrypted notes in Vim without leaving the notebook or
+re-entering your passphrase for each edit. The note format, encryption scheme
+and default editor are unchanged.
 
-## Changes since v0.24.0
+## Changes since v0.25.0
 
-- **Faster startup.** The viewer checks privacy policy and builds previews in
-  one pass. In a headless benchmark with 5,000 synthetic dates, calendar
-  setup through the first frame and cleanup took 246 ms instead of 747 ms
-  for plaintext stores and 346 ms instead of 1,168 ms for locked stores.
-  These measurements exclude process startup and terminal I/O.
-- **Calendar and notebook.** Wide Unicode previews no longer wrap into
-  duplicate calendar week rows. Selecting a date or opening shared updates
-  with `c` checks for new contributions, even when no update was visible
-  at startup. Visiting an unsaved date does not create a saved marker.
-- **Private writing.** The built-in writer checks the encoded document size,
-  including JSON escaping and template history. It rejects an oversized note
-  rather than opening a blank draft. Leaving a protected personal page drops
-  its decrypted display and keeps its reading position.
-- **Saving and recovery.** Graceful viewer shutdown waits for encrypted
-  recovery of changed private drafts. A failed recovery keeps the draft
-  available for retry. A published save with unconfirmed durability remains
-  distinguishable from a rejected save, including during conflict review.
-  Plaintext editing refuses to save under a changed privacy policy.
-- **Input and templates.** Pasted or malformed input cannot confirm a
-  replacement or submit a previously entered date. Only the active template
-  request can update a day or open an editor. If the external editor is
-  unavailable, the viewer stays open for browsing.
+- **Vim in the notebook and calendar.** If you already use `editor.private = "vim"`,
+  that preference now applies to `sp -n`, `sp -c` and editing after inserting
+  templates. Press `e` to edit and use `:wq` to return to the same day. Recovery
+  review still uses the built-in writer.
+- **One unlock per session.** A normal save or confirmed cancellation returns
+  to the unlocked viewer. Press `Ctrl+L` in the viewer to relock. Inside Vim,
+  `Ctrl+Q` or `Ctrl+Z` requests recovery and closes the session. Separate SP
+  processes do not share the unlock.
+- **Jump to today.** Press `t` in the notebook, just as in the calendar. It
+  uses the current date even after midnight and doesn't create a saved page.
+- **Quieter editing.** Vim no longer prints a startup banner. Unlock prompts,
+  help and recovery messages are shorter.
 
-See the [privacy guide](https://github.com/pders01/sp/blob/v0.25.0/docs/privacy.md),
-[embedded Vim guide](https://github.com/pders01/sp/blob/v0.25.0/docs/embedded-vim-integration.md)
-and [benchmark methodology](https://github.com/pders01/sp/blob/v0.25.0/docs/architecture.md#viewer-startup-comparison).
+See the [privacy guide](https://github.com/pders01/sp/blob/v0.26.0/docs/privacy.md)
+and [embedded Vim guide](https://github.com/pders01/sp/blob/v0.26.0/docs/embedded-vim-integration.md).
 
 ## Compatibility and privacy limits
 
