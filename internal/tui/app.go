@@ -6,6 +6,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/pders01/sp/internal/notebook"
 	"github.com/pders01/sp/internal/scratchpad"
+	"github.com/pders01/sp/internal/terminal"
 )
 
 // AppMode picks the initial view the router renders. ModeCalendar is
@@ -35,7 +36,8 @@ type App struct {
 	mode             AppMode
 	canPop           bool
 	quitting         bool
-	waitSignal       tea.Cmd // Private viewer only; rearmed after failed recovery.
+	waitSignal       tea.Cmd          // Private viewer only; rearmed after failed recovery.
+	screen           *terminal.Screen // Shared only during a viewer/Vim session.
 	templates        []DayTemplate
 	appliedTemplates map[string]map[string]bool
 	applyTemplates   TemplateApplier

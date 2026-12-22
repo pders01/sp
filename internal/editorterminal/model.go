@@ -116,7 +116,7 @@ type model struct {
 	activeInput                                        *Input // Own a scheduled event even if Tea never starts its command.
 	shutdownFailed                                     bool   // Incidental messages cannot retry a failed shutdown.
 	exitErr                                            error
-	forwardEditorControls                              bool
+	forwardEditorControls, sharedScreen                bool
 	reopening, transportRecovery                       bool
 }
 

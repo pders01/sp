@@ -26,6 +26,7 @@ var (
 
 type Options struct {
 	Input, Output         *os.File
+	Screen                *terminal.Screen // Optional viewer display; never carries input.
 	Manager               *scratchpad.Manager
 	DocumentID            string
 	Driver                editorcore.Driver
@@ -150,7 +151,12 @@ func runWithFactory(ctx context.Context, o Options, factory func(*model, int, in
 	if factory != nil {
 		m.open = func(w, h int) (editor, error) { return factory(m, w, h) }
 	}
-	_, runErr := terminal.Run(m, o.Input, tea.WithAltScreen(), tea.WithOutput(output), tea.WithoutSignalHandler())
+	render := tea.WithOutput(output)
+	if o.Screen != nil {
+		m.sharedScreen = true
+		render = tea.WithOutput(o.Screen.Output(output, output.Fd(), nil))
+	}
+	_, runErr := terminal.Run(m, o.Input, tea.WithAltScreen(), render, tea.WithoutSignalHandler())
 	cancel()
 	jobs.stopAndWait()
 	runErr = errors.Join(runErr, m.exitErr)

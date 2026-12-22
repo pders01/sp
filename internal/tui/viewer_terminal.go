@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"context"
+	"errors"
 	"os"
 	"os/signal"
 	"syscall"
@@ -16,6 +18,13 @@ type viewerTerminateMsg struct{}
 // Run owns the viewer's signal subscription for exactly one terminal session.
 func (a *App) Run(input *os.File) error {
 	options := []tea.ProgramOption{tea.WithAltScreen()}
+	ctx := context.Background()
+	if a.screen != nil {
+		var cancel context.CancelCauseFunc
+		ctx, cancel = context.WithCancelCause(ctx)
+		defer cancel(nil)
+		options = append(options, tea.WithContext(ctx), tea.WithOutput(a.screen.Output(os.Stdout, os.Stdout.Fd(), cancel)))
+	}
 	if a.privacy != nil {
 		// Tea's own handler stops on the first signal. A failed draft
 		// recovery keeps this viewer alive and must allow another attempt.
@@ -45,7 +54,8 @@ func (a *App) Run(input *os.File) error {
 		options = append(options, tea.WithoutSignalHandler())
 	}
 	_, err := terminal.Run(a, input, options...)
-	return err
+	// Include errors from the final flush, even if Tea already quit normally.
+	return errors.Join(err, context.Cause(ctx))
 }
 
 func (a *App) TerminalDone() bool {

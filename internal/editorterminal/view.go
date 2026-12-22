@@ -38,6 +38,10 @@ func (m *model) View() string {
 	if m.phase == "confirm" || m.phase == "known-confirm" {
 		return terminalCanvas(strings.Split(m.confirmationView(width), "\n"), width, m.height)
 	}
+	if m.sharedScreen && m.editor == nil && m.status == "" {
+		// Leave the reader visible until Vim has a document to paint.
+		return ""
+	}
 	w, h := m.geometry()
 	bindings := "F2 save · F3 cancel · Ctrl+L/C/Z encrypted recovery+lock (not suspend)"
 	lines := []string{"SP · Editor", bindings}

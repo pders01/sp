@@ -5,13 +5,24 @@ import (
 
 	"github.com/pders01/sp/internal/privateedit"
 	"github.com/pders01/sp/internal/scratchpad"
+	"github.com/pders01/sp/internal/terminal"
 )
+
+// VimRunner borrows the viewer's display, not its input reader or rendered text.
+type VimRunner func(date string, screen *terminal.Screen) (privateedit.Result, error)
 
 // RunSession keeps the same viewer and unlock session across terminal programs.
 // A handoff is synchronous: the old reader and signal subscription are gone
 // before Vim starts. The runner must settle any retained input/draft before
 // returning. Only the application closes the viewer, after the last segment.
-func (a *App) RunSession(run func(*App) error, vim func(string) (privateedit.Result, error)) error {
+func (a *App) RunSession(run func(*App) error, vim VimRunner) (runErr error) {
+	if a.privacy != nil && a.privacy.hooks.UseVim {
+		a.screen = &terminal.Screen{}
+		defer func() {
+			runErr = errors.Join(runErr, a.screen.Restore())
+			a.screen = nil
+		}()
+	}
 	for {
 		if err := run(a); err != nil {
 			return err
@@ -26,7 +37,7 @@ func (a *App) RunSession(run func(*App) error, vim func(string) (privateedit.Res
 		if vim == nil || !p.hooks.IsUnlocked() {
 			return errors.New("private Vim editor unavailable; no fallback editor was opened")
 		}
-		result, err := vim(date)
+		result, err := vim(date, a.screen)
 		for _, artifact := range result.Recoveries {
 			a.trackRecovery(scratchpad.RecoveryReference{Date: date, Path: artifact.Path, Encrypted: true})
 		}

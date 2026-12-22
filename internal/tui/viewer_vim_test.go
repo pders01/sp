@@ -3,10 +3,12 @@ package tui
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/pders01/sp/internal/privateedit"
 	"github.com/pders01/sp/internal/terminal"
 )
@@ -38,8 +40,8 @@ func TestViewerVimCalendarReplay(t *testing.T) {
 		}
 		_, err := terminal.Replay(ctx, view, strings.NewReader(keys))
 		return err
-	}, func(selected string) (privateedit.Result, error) {
-		if selected != date || !unlocked || a.cal.theme.events != nil {
+	}, func(selected string, screen *terminal.Screen) (privateedit.Result, error) {
+		if screen == nil || screen != a.screen || selected != date || !unlocked || a.cal.theme.events != nil {
 			t.Fatal("editor started before the first viewer relinquished its subscription")
 		}
 		// An earlier :w survives cancellation of subsequent changes.
@@ -62,7 +64,7 @@ func TestViewerVimShutdownDoesNotRestartReader(t *testing.T) {
 		}
 		view.Update(privacyKey("e"))
 		return nil
-	}, func(string) (privateedit.Result, error) {
+	}, func(string, *terminal.Screen) (privateedit.Result, error) {
 		unlocked = false
 		return privateedit.Result{Closed: true, Recoveries: []privateedit.RecoveryArtifact{{Path: "synthetic-recovery", Durable: true}}}, nil
 	})
@@ -100,7 +102,7 @@ func TestViewerVimTemplateAndStaleInput(t *testing.T) {
 		view.Update(privacyKey("q"))
 		view.Update(privacyKey("e"))
 		return nil
-	}, func(selected string) (privateedit.Result, error) {
+	}, func(selected string, _ *terminal.Screen) (privateedit.Result, error) {
 		calls++
 		if selected != date || stored != text || calls != 1 {
 			t.Fatal("editor received wrong date, ordering or duplicate request")
@@ -117,18 +119,26 @@ func TestViewerVimNeverStartsAfterInterruptedHandoff(t *testing.T) {
 		a := newTestApp(ModeNotebook)
 		a.SetPrivacy(PrivacyHooks{UseVim: true, IsUnlocked: func() bool { return true }, Load: func(string) (PrivatePage, error) { return PrivatePage{}, nil }})
 		stopped := errors.New("synthetic viewer failure")
+		var display strings.Builder
 		err := a.RunSession(func(view *App) error {
+			out := view.screen.Output(&display, ^uintptr(0), nil)
+			if _, err := io.WriteString(out, ansi.SetAltScreenSaveCursorMode); err != nil {
+				t.Fatal(err)
+			}
 			view.Update(privacyKey("i"))
 			if fail {
 				return stopped
 			}
 			view.Update(viewerTerminateMsg{})
 			return nil
-		}, func(string) (privateedit.Result, error) {
+		}, func(string, *terminal.Screen) (privateedit.Result, error) {
 			t.Fatal("terminal failure or termination started Vim")
 			return privateedit.Result{}, nil
 		})
 		a.Close()
+		if a.screen != nil || !strings.HasSuffix(display.String(), ansi.ResetAltScreenSaveCursorMode+ansi.ShowCursor) {
+			t.Fatal("interrupted handoff did not restore the shell and cursor")
+		}
 		if errors.Is(err, stopped) != fail {
 			t.Fatal("wrong termination outcome")
 		}

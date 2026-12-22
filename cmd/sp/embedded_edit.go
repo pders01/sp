@@ -16,6 +16,7 @@ import (
 	"github.com/pders01/sp/internal/embeddedvim"
 	"github.com/pders01/sp/internal/privateedit"
 	"github.com/pders01/sp/internal/scratchpad"
+	"github.com/pders01/sp/internal/terminal"
 	"github.com/pders01/sp/internal/tui"
 	"github.com/spf13/cobra"
 )
@@ -155,12 +156,12 @@ func editPrivateVim(mgr *scratchpad.Manager, date string) error {
 
 // The viewer owns its own authentication and post-session recovery report.
 // Never ask for a second passphrase or substitute an editor on this path.
-func viewerVim(mgr *scratchpad.Manager, d memoryEditDeps) func(string) (privateedit.Result, error) {
-	return func(date string) (privateedit.Result, error) {
+func viewerVim(mgr *scratchpad.Manager, d memoryEditDeps) tui.VimRunner {
+	return func(date string, screen *terminal.Screen) (privateedit.Result, error) {
 		if err := d.assets(); err != nil {
 			return privateedit.Result{}, err
 		}
-		return runOwnedMemoryEdit(context.Background(), mgr, date, os.Stdin, os.Stdout, d)
+		return runOwnedMemoryEdit(context.Background(), mgr, date, os.Stdin, os.Stdout, d, screen)
 	}
 }
 
@@ -170,7 +171,7 @@ func runStandaloneVim(ctx context.Context, mgr *scratchpad.Manager, date string,
 			return errors.New("private editor: unlock did not complete")
 		}
 	}
-	result, err := runOwnedMemoryEdit(ctx, mgr, date, in, out, d)
+	result, err := runOwnedMemoryEdit(ctx, mgr, date, in, out, d, nil)
 	for _, artifact := range result.Recoveries {
 		fmt.Fprintln(out, "Encrypted recovery:", artifact.Path)
 	}
@@ -184,15 +185,22 @@ func memoryReportHeld(r editorterminal.Report) bool {
 	return r.PendingInput || len(r.RetainedInput()) != 0 || (r.Editor != nil && !r.Editor.Retained().Editor.Closed)
 }
 
-func runOwnedMemoryEdit(ctx context.Context, mgr *scratchpad.Manager, date string, in, out *os.File, d memoryEditDeps) (privateedit.Result, error) {
+func runOwnedMemoryEdit(ctx context.Context, mgr *scratchpad.Manager, date string, in, out *os.File, d memoryEditDeps, screen *terminal.Screen) (privateedit.Result, error) {
 	// Own catchable termination across the gaps between terminal programs too.
 	// HUP/TERM/EOF must not abandon the draft while waiting for recovery input.
 	signals := make(chan os.Signal, 8)
 	signal.Notify(signals, memoryEditSignals()...)
 	defer signal.Stop(signals)
-	options := editorterminal.Options{Input: in, Output: out, Manager: mgr, DocumentID: date, InMemory: editorcore.InMemoryFactory(embeddedvim.OpenBundledUI), ForwardEditorControls: true}
+	options := editorterminal.Options{Input: in, Output: out, Screen: screen, Manager: mgr, DocumentID: date, InMemory: editorcore.InMemoryFactory(embeddedvim.OpenBundledUI), ForwardEditorControls: true}
 	report, err := d.run(ctx, options)
+	var restoreErr error
 	for memoryReportHeld(report) {
+		if options.Screen != nil {
+			// Recovery needs the normal terminal and a visible cursor. Keep
+			// ownership of the live draft even if restoring output fails.
+			restoreErr = options.Screen.Restore()
+			options.Screen = nil
+		}
 		// A failed terminal never authorizes losing live or uncertain input, manager
 		// relock or process exit. Reentry is physical and reuses this exact owner.
 		fmt.Fprintln(out, "Keep this window open. Press Enter to return to recovery. Some edits may be missing.")
@@ -200,7 +208,7 @@ func runOwnedMemoryEdit(ctx context.Context, mgr *scratchpad.Manager, date strin
 		report, err = d.resume(context.Background(), options, report)
 		runtime.KeepAlive(mgr)
 	}
-	if err != nil {
+	if err != nil || restoreErr != nil {
 		return report.Outcome, errors.New("private editor did not complete normally; review any reported encrypted recovery")
 	}
 	return report.Outcome, nil

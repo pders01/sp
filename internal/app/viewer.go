@@ -7,7 +7,6 @@ import (
 
 	"github.com/pders01/sp/internal/config"
 	"github.com/pders01/sp/internal/editor"
-	"github.com/pders01/sp/internal/privateedit"
 	"github.com/pders01/sp/internal/scratchpad"
 	"github.com/pders01/sp/internal/tui"
 )
@@ -17,8 +16,8 @@ const MigrationWarning = "sp: WARNING: plaintext pages remain; stop old sp insta
 type ViewerOptions struct {
 	Mode     tui.AppMode
 	Notices  []string
-	Recovery *scratchpad.RecoveryReference                 // Explicit plaintext review only.
-	Vim      func(date string) (privateedit.Result, error) // In-process, already unlocked.
+	Recovery *scratchpad.RecoveryReference // Explicit plaintext review only.
+	Vim      tui.VimRunner                 // In-process, already unlocked.
 }
 
 // NewViewer builds a fully wired viewer without opening a terminal, resolving

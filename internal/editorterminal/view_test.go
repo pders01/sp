@@ -23,6 +23,25 @@ func assertCanvas(t *testing.T, view string, width, height int) []string {
 	return rows
 }
 
+func TestModalSharedScreenWaitsForDocumentButShowsNotices(t *testing.T) {
+	m := &model{width: 80, height: 24, forwardEditorControls: true, phase: "loading", busy: true}
+	if !strings.Contains(m.View(), "Opening note…") {
+		t.Fatal("standalone startup lost its loading message")
+	}
+	m.sharedScreen = true
+	if m.View() != "" {
+		t.Fatal("loading replaced the reader before the document was ready")
+	}
+	m.status = "Input rejected. Try again."
+	if !strings.Contains(m.View(), m.status) {
+		t.Fatal("startup notice hidden")
+	}
+	m.status, m.width = "", 35
+	if !strings.Contains(m.View(), "Resize") {
+		t.Fatal("resize guidance hidden")
+	}
+}
+
 func TestModalViewHasNoPersistentChromeOrPerKeyBusyFlash(t *testing.T) {
 	m := fixtureModel()
 	_, previousHeight := m.geometry()
