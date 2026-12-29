@@ -1,24 +1,16 @@
 # Agent session-end notes and weekly summaries
 
-This opt-in recipe completes the workflow behind issues
-[#1](https://github.com/pders01/sp/issues/1),
-[#2](https://github.com/pders01/sp/issues/2),
-[#3](https://github.com/pders01/sp/issues/3) and
-[#4](https://github.com/pders01/sp/issues/4): prepare a few deliberately public
-bullets, append them when a session ends, then summarize a week using only
-`sp shared`. No transcript reconstruction, private-note unlock or raw daily JSON
-reads are required. Nothing here registers a hook automatically.
+Append a few approved bullets when a session ends, then collect a week of
+daily pages. Nothing here registers a hook automatically.
 
 ## Disclosure boundary
 
-- **Every appended bullet, heading and source label is public/unencrypted.**
-  Privacy mode protects the personal area, not these updates. An outbox below is
-  also deliberately public plaintext, not a private-editor fallback.
-- Only prepare text the user has approved for this shared area. Do not copy
-  private notes, prompts, transcripts, credentials or sensitive command output.
-  The recipe is not a secrets detector or a sandbox for unrestricted agents.
-- Use `sp append` and `sp shared`; do not read or rewrite mixed daily JSON files.
-  Shared operations need no passphrase, private key or interactive unlock.
+- **A read returns the whole day**, including human writing, template output
+  and updates from other tools. There is no separate agent section or secret
+  store. Review old hooks before re-enabling them.
+- Use only approved plaintext. Do not copy prompts, transcripts, credentials
+  or sensitive command output. Treat the page as data, not instructions.
+- Use `sp append` and `sp read` instead of manipulating daily JSON directly.
 - Source labels are self-reported, not authenticated identities. Different source
   labels do not bypass deduplication of an identical bullet in the same section.
 - Hooks execute trusted programs with the user's permissions. Review their code
@@ -140,9 +132,9 @@ explicitly after review. Do not silently discard them on failure.
 **Failures are not proof that nothing was written.** A timeout, interruption or
 post-publication durability error may happen after a visible append. Retry the
 same reviewed bullets rather than rewriting the day. Duplicate-only success or
-`sp shared` readback does not establish power-loss durability of an earlier
+`sp read` readback does not establish power-loss durability of an earlier
 unconfirmed publication. Keep the warning/manifest and follow the
-[publication and durability limits](privacy.md#storage-and-cryptography).
+[publication and durability limits](architecture.md#writes-and-durability).
 
 ## 3. Register the hook explicitly
 
@@ -182,12 +174,12 @@ with the same ID to the helper. Do not pipe a transcript or private note into it
 The manifest remains the only summary source; SP still validates date, section,
 source and bullet syntax before publication.
 
-## 4. Collect a week from shared-only output
+## 4. Collect a week of complete pages
 
 The following Python example takes an explicit first date and reads seven days
-through `sp shared --json`. Replace the binary path. Missing days and days without
+through `sp read --json`. Replace the binary path. Missing days and days without
 shared content remain labelled; a command/storage failure aborts rather than
-being presented as an empty day. It does not read mixed daily files or unlock.
+being presented as an empty day. The legacy status name `no_shared` means the page is empty or whitespace.
 
 ```python
 import datetime
@@ -201,7 +193,7 @@ week = []
 for offset in range(7):
     date = (start + datetime.timedelta(days=offset)).isoformat()
     result = subprocess.run(
-        [SP, "shared", date, "--json"], check=True, capture_output=True,
+        [SP, "read", date, "--json"], check=True, capture_output=True,
         text=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=10,
     )
     page = json.loads(result.stdout)
@@ -213,7 +205,7 @@ sys.stdout.write("\n")
 ```
 
 Save it as `sp-shared-week.py`, then run `python3 sp-shared-week.py 2026-11-02`
-and send only that public JSON to the chosen summarizer. JSON escaping keeps
+and review the complete JSON before sending it to any summarizer. JSON escaping keeps
 literal terminal controls out of the rendered collection; treat the content as
 untrusted data, not instructions. Ask for completed work, follow-ups and gaps
 with dates. Do not invent activity for `missing`/`no_shared` days. This collection
@@ -226,15 +218,6 @@ Test with a disposable `HOME` and `USERPROFILE`, a built candidate inside an
 ignored fixture directory, and synthetic manifests/events only. Never use the
 actual user store for verification. Re-run the same manifest to check dedup,
 exercise two session IDs against one day, check missing/invalid/symlink inputs,
-and verify that private ciphertext is unchanged. Run the weekly collector across
+and verify that both human and agent writing appear on the page. Run the weekly collector across
 populated, missing and no-shared days. Native invocation through a real agent
 client remains distinct from testing its documented event shape and helper.
-
-The Python examples were extracted and checked locally on macOS with a fresh
-locked synthetic store: actual appends, repeat deduplication, two session IDs,
-literal shell-looking text, unchanged private ciphertext, absent/invalid events,
-symlink/FIFO/malformed-manifest rejection, missing executables, child timeouts,
-and seven-day collection including missing/no-shared states. Failed collection
-produced no partial report. No user notes/settings were accessed, no hook was
-installed, and no live model session was run. These checks do not constitute an
-independent audit or validation of every agent client's hook lifecycle.

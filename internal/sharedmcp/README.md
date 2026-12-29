@@ -1,4 +1,9 @@
-# Experimental shared-only stdio adapter
+# Experimental daily page stdio adapter
+
+A read grant exposes **all Markdown for that day**, including human notes and
+template output. Appends update that same page. There is no separate agent area.
+Do not grant access to dates containing secrets. Old personal notes require
+explicit migration outside the adapter.
 
 Separate executable: `cmd/sp-shared-mcp`. Not wired into `sp`, packaging, client
 configuration, or automatic installation. No network transport or new dependency.
@@ -18,9 +23,8 @@ and at most 31 entries; `--read-dates=` or `--append-dates=` disables that opera
 At least one grant is required. Missing stores, symlink stores, relative paths,
 unknown flags, repeated flags, invalid dates, and absent policy fail closed. There
 is no HOME/config/environment lookup or implicit today/history authority.
-Directory ancestors and same-user filesystem replacement remain trusted, as in
-the proposal. Existing backend append policy checks may scan outer records outside
-the grants; grants are API authority, not filesystem isolation.
+Directory ancestors and same-user filesystem replacement remain trusted.
+Grants are API authority, not filesystem isolation.
 
 ## Implemented subset
 
@@ -43,9 +47,9 @@ when disabled; `tools/list` accepts no cursor. Only the defined initialized and
 cancellation notifications have effects; other notifications have no effects
 and receive no reply. Unknown request methods receive fixed JSON-RPC errors.
 
-Tool input/output contracts follow `docs/shared-mcp-design.md`: mandatory exact
+Tool input/output contracts: mandatory exact
 dates; separate read/append grants; byte-bounded append validation before dispatch;
-exact literal bullets and backend deduplication; no private fields; server-owned
+exact literal bullets and backend deduplication; server-owned
 `not_encrypted: true` and self-reported provenance. Success returns identical JSON
 in `structuredContent` and one text block. Tool errors have one fixed JSON text
 block and no success `structuredContent`. The read content cap is 64 KiB UTF-8;
@@ -59,14 +63,14 @@ Every complete outgoing frame, including newline, is checked against 1 MiB.
 embed this package in a persistent host.** There is intentionally no exported
 returning `Serve` API. The private `serveProcess` function may return while a
 backend worker is blocked; its only production caller immediately calls
-`os.Exit`, without a logger drain, key operation, or other blocking cleanup.
+`os.Exit`, without a logger drain, or other blocking cleanup.
 Only the five approved backend operations are used: `ValidateSharedDate`,
 `ValidateAppend`, `NewManagerAt`, `ReadShared`, and `AppendDetailed`.
 
 - One storage worker, no queued tool calls. Additional calls receive `BUSY`.
   Input has an unbuffered handoff and at most one staged bounded frame; this is
   not a work queue. Ping/control traffic remains responsive while storage runs.
-- The storage operation budget is fixed at 10 seconds. Existing locks/scans have
+- The storage operation budget is fixed at 10 seconds. Existing locks have
   **no context cancellation**. Expiry kills the whole process with nonzero exit;
   there is no timeout reply promising that storage stopped or nothing was written.
   An output write may use up to the additional one-second reply grace.
@@ -99,39 +103,3 @@ process exit. OS/filesystem hangs, forced termination/crash windows, and client
 supervision remain limitations; Go cannot make the existing backend cancellable.
 Do not distribute race-instrumented binaries as the adapter: the Go race runtime
 has its own exit delay. Lifecycle test helpers disable that delay explicitly.
-
-## Synthetic evidence and remaining gates
-
-Executed on macOS/arm64 with cached Go 1.25.13, with module/toolchain downloads
-disabled:
-
-- `go test ./internal/sharedmcp ./cmd/sp-shared-mcp`
-- `go test -race -count=1 ./internal/sharedmcp ./cmd/sp-shared-mcp`
-- `go test -race -count=3 ./internal/sharedmcp ./cmd/sp-shared-mcp`
-- `go vet ./internal/sharedmcp ./cmd/sp-shared-mcp`
-
-Tests include a locally built executable against explicit disposable stores;
-strict framing/JSON/IDs/schema/init checks; independent grants and indistinguishable
-denials; decoded-byte/frame/read/output limits; exact replay/Unicode/literal data;
-legacy, enabled/locked, disabled, decrypting, orphan/malformed metadata and records;
-private canaries, protected payload/metadata/timestamps preserved; duplicate-only
-no rewrite; invalid/case-aliased/symlink records; synthetic post-publication lost
-confirmation; busy/ping/cancellation/EOF/signals; actual backend privacy/date locks
-held by a different process; deadline process termination; no later worker write;
-and executable broken/blocked stdout. The timeout helper uses shorter private
-budgets; the actual executable pipe tests use its production reply grace. A
-separate executable test holds the backend privacy lock through the full
-production ten-second operation deadline and verifies process exit before unlock.
-Tests do not read a real store, invoke a live client/provider, or unlock/decrypt
-private notes. Fixtures deliberately contain invalid encrypted bodies behind
-valid outer envelopes; shared operations still succeed without decryption.
-
-Remaining release gates: parent review/approval of the exact process-exit
-architecture; published-spec and external-client interoperability (including
-unsupported optional client fields/capabilities); independently approved write
-confirmation policy; other native platform and Windows lifecycle/ACL checks; syscall-level
-pre/post-rename/fsync
-crash injection and forced-kill/durability matrix; independently unlocked-fixture
-comparison and broader cooperating-writer/private-save/migration/reversal races;
-independent privacy/security audit. The adapter tests do not establish these.
-No live-provider/model or previously blocked remote operations were attempted.

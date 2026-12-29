@@ -1,67 +1,40 @@
 # sp
 
-A keyboard-first daily notebook for the terminal.
+A daily scratchpad for the terminal. **One date, one Markdown page, shared by
+you and your agents.**
 
-SP gives each day a page for notes, todos, and quick thoughts. Browse your history
-in a calendar or notebook, write Markdown, and let tools append public updates
-without unlocking your personal notes.
+Write a thought, paste a command, or let a tool add the result of a build. Open
+the page later and edit any of it in your usual editor. No folders to organise,
+task lifecycle to manage, or separate agent inbox to check.
 
-The focus is simple: make daily writing easy, keep history readable, and make
-sharing deliberate.
-
-## What it does
-
-- **A page per day.** Start with today or browse saved dates in the calendar and
-  notebook. Your personal note is the main view; shared updates stay separate.
-- **Private when you choose.** Optional encryption protects personal notes at
-  rest. Unlock and edit in memory, with encrypted recovery for changed drafts.
-- **Familiar editing.** Use your external editor for plaintext notes, the built-in
-  private writer, or the opt-in Vim-compatible editor.
-- **Public updates from tools.** Read and append shared Markdown without unlocking
-  private notes. Useful for task updates, session summaries, and daily digests.
-- **Small conveniences.** Reusable templates, date navigation, light/dark themes,
-  and optional Nerd Font icons.
-
-## Installation
-
-### Homebrew
-
-```sh
-brew tap pders01/sp
-brew install sp
-```
-
-### From source
-
-Requires Go 1.25.13 or later. Node is not needed to build or run SP.
-
-```sh
-git clone https://github.com/pders01/sp.git
-cd sp
-make install
-```
-
-Use the complete checkout: SP includes a local terminal-reader patch, so
-version-suffixed `go install ...@version` is not supported.
-
-The Vim editor and passphrase-change command are currently available in source
-builds. See the [release notes](docs/release-notes.md) for version availability.
+**Everything is plaintext. Keep secrets elsewhere.** A tool allowed to read a
+day can read everything on that page, including what you typed. SP does not
+send notes anywhere on its own.
 
 ## Everyday use
 
 ```sh
-sp          # edit today's note
-sp -n       # browse the notebook
-sp -c       # open the calendar
-sp --help
+sp              # edit today's page
+sp -n           # browse the notebook
+sp -c           # browse the calendar
+sp read 2026-03-26
+sp append 2026-03-26 --section Work --source build -- 'Tests passed'
 ```
 
-In plaintext mode, SP opens your external editor. With privacy enabled, it uses
-the built-in in-memory writer by default. Opening a viewer does not create or save a note.
+The last command adds a bullet under `### Work`, creating the heading if
+needed. It skips exact duplicates in that section, even if a human wrote them.
+Both commands support `--json`. The old `sp shared` name is an alias for
+`sp read` and now returns the **whole page**. Review existing hooks before
+using them. See [agent integration](docs/agent-hooks.md).
 
-For repeated edits, leave `sp -n` open. Press `t` for today, then `e` to edit.
-Unlock once, save and return to the same page. Press `Ctrl+L` in the viewer to
-relock, or quit to end the session. Separate `sp` processes don't share the unlock.
+SP uses `$EDITOR`, then `$VISUAL`, then an available editor. GUI editors must
+wait until editing is finished:
+
+```sh
+export EDITOR=vim
+# or
+export EDITOR="code --wait"
+```
 
 ### Getting around
 
@@ -73,117 +46,35 @@ The calendar and notebook share these shortcuts. Editing keys depend on the edit
 | `e` / `i` | Edit the selected day |
 | `t` | Return to today without saving a page |
 | `d` | Jump to a `YYYY-MM-DD` date |
-| `c` | Read the day's shared updates |
 | `a` | Append template sections |
-| `u` | Unlock private notes |
-| `Ctrl+L` | Relock private notes |
 | `Ctrl+T` | Cycle auto, light, and dark themes |
 | `F1` | Contextual help |
 | `Esc` | Go back or close a dialog |
 | `q` | Quit a viewer |
 
 In the notebook, Left/Right or `h`/`l` browse saved dates; Up/Down or `k`/`j`
-scroll. In the calendar, arrows or `h`/`j`/`k`/`l` move between dates, and `t`
-returns to today. Shared updates have separate navigation and reading positions;
-`Esc` or `c` returns to the personal note.
+scroll. In the calendar, arrows or `h`/`j`/`k`/`l` move between dates.
 
-## Private notes
+## Upgrading from a split notebook
 
-Notes are **plaintext by default**. Enable privacy explicitly:
+Back up `~/.sp` first. Do not mix old and new binaries on the same store.
 
-```sh
-sp privacy enable
-sp privacy status
-```
+- **Old personal notes are not automatically shared.** Review each old page
+  with the previous version and move anything sensitive elsewhere. Then run
+  `sp migrate 2026-03-26 --share` for that date. This combines the personal
+  Markdown and agent updates in place. Old agent-only pages need no conversion.
+- **Encrypted notes stay untouched.** This version has no unlock or decryption
+  commands. Use the previous version (v0.26.1) separately to recover them.
+  See [upgrade and recovery instructions](docs/release-notes.md).
 
-Privacy encrypts personal notes, including existing days. Shared updates remain
-public. Stop other SP instances and old versions before enabling it, and follow
-the [privacy guide](docs/privacy.md) for migration and backups.
+## Storage and recovery
 
-Press `u` in a viewer to unlock for the current process. The built-in writer edits
-in memory without passing private text to an external editor or creating a
-plaintext editor file. Ctrl+S saves; F1 shows editing help. Changed drafts require
-encrypted recovery before cancellation or relocking. If recovery fails, keep the
-editor open and retry.
-
-```sh
-sp privacy recover --list
-sp privacy recover <recovery-file>
-sp privacy change-passphrase
-sp privacy disable
-```
-
-Recovery opens a review rather than automatically merging text. Changing the
-passphrase rewraps the same key; it does not rotate the key or revoke old
-metadata/key copies. Disabling privacy creates plaintext notes and retains the
-wrapped key for encrypted backups and recovery files.
-
-**Keep `~/.sp/privacy.json` with your backups and keep the passphrase safe.**
-Losing either can make encrypted notes unrecoverable. Never put passphrases or
-private keys in command arguments, environment variables, or config. Encryption
-does not hide dates, sizes, or shared text, and cannot protect an unlocked process
-from malware running as your user.
-
-## Editing options
-
-### Plaintext notes
-
-SP uses `$EDITOR`, then `$VISUAL`, then an available editor. GUI editors must
-wait until editing is finished:
-
-```sh
-export EDITOR=vim
-# or
-export EDITOR="code --wait"
-```
-
-External editors are for plaintext notes only. Use the built-in writer or the
-embedded Vim editor for encrypted notes.
-
-### Vim-compatible private editing
-
-```sh
-sp edit --editor=vim
-sp edit --editor=vim 2026-01-15
-```
-
-Privacy must already be enabled. The bundled editor runs in memory without Node
-or an external Vim installation. It is selected per invocation or via
-`editor.private = "vim"` in `~/.sp/config.toml`. This preference applies to `sp`,
-`sp edit`, the notebook, the calendar and editing after a template insertion.
-An explicit `sp edit --editor` flag wins. Recovery review keeps the built-in writer.
-
-In a viewer, `:wq` returns to the same day without relocking. Cancelling also
-returns after any changed draft has been recovered. `Ctrl+Q` or `Ctrl+Z` inside
-Vim requests recovery and shutdown of the whole session, not suspension.
-
-| Command | Action |
-| --- | --- |
-| `:w` or Ctrl+S | Save an encrypted checkpoint and continue editing |
-| `:wq`, `:x`, or F2 | Save and finish |
-| `:q!` or F3 | Request cancellation and follow the recovery confirmation |
-
-The note limit is 1 MiB. This is Vim compatibility, not a full Vim installation:
-no vimrc, plugins, system clipboard, shell, or filesystem commands. It is not an
-OS sandbox, and a crash or power loss can lose unsaved text. See the
-[Vim guide](docs/embedded-vim-integration.md) for supported behavior and recovery.
-
-## Shared updates and automation
-
-```sh
-sp append 2026-01-15 --section 'Agent notes' --source 'local-helper' -- '- Public task'
-sp shared 2026-01-15
-sp shared 2026-01-15 --json
-```
-
-Shared updates are deliberately plaintext and accessible without unlocking
-private notes. Source labels are self-reported, not verified authorship. Never
-append secrets or private note content. Use `--json` for structured read/append
-results.
-
-See [agent hooks and weekly summaries](docs/agent-hooks.md) for opt-in automation.
-The experimental [shared-only MCP adapter](docs/shared-mcp-design.md) is a
-separate source-built tool, not installed or configured by SP.
+Pages live in `~/.sp/YYYY-MM-DD.json`. Opening a viewer does not save a page.
+If another writer changes the page while you edit, SP refuses to overwrite
+their changes and keeps your temporary buffer. In a viewer press `e` to review
+it, or use `sp recover --list` and `sp recover --date YYYY-MM-DD <file>`.
+Temporary files are not backups. Append history can retain original bullets
+even if you later remove them from the page.
 
 ## Configuration and templates
 
@@ -194,9 +85,6 @@ Settings live in `~/.sp/config.toml`. See
 [ui]
 icons = "unicode"  # or "nerd"
 theme = "auto"     # "auto", "light", or "dark"
-
-[editor]
-private = "builtin" # or "vim" for the experimental bundled Vim engine
 
 [templates]
 allow_commands = false
@@ -214,22 +102,32 @@ the insertion.
 Command templates require `allow_commands = true` and run with your account's
 permissions. They are not sandboxed. Only enable commands you trust.
 
-## Platforms and storage
+## Installation
 
-Interactive views and private editing currently support macOS and Linux.
-Windows supports shared CLI operations and plaintext external editing, but not
-the interactive notebook, calendar, or masked prompts.
+### Homebrew
 
-Notes live in `~/.sp/YYYY-MM-DD.json`, alongside configuration and privacy
-metadata. Back up the entire directory. SP detects conflicting writes rather
-than silently replacing another instance's changes. See
-[editing failures and recovery](docs/privacy.md#edit-failures-recovery-and-backups)
-for handling retained drafts.
+```sh
+brew tap pders01/sp
+brew install sp
+```
+
+### From source
+
+Requires Go 1.25.13 or later.
+
+```sh
+git clone https://github.com/pders01/sp.git
+cd sp
+make install
+```
+
+
+Build from a complete checkout because SP includes a local terminal-reader
+patch. Released Homebrew builds may predate the one-page format.
+Interactive views support macOS and Linux. Windows supports external editing
+and the read and append commands, but not the interactive viewers.
 
 ## Development
-
-See the [architecture guide](docs/architecture.md) for package boundaries,
-privacy invariants and archive benchmarks.
 
 ```sh
 make build
@@ -238,9 +136,7 @@ make test-race
 make lint
 ```
 
-Node 22 and npm are needed only to work on the embedded Vim build/test harness;
-see its [README](scripts/embedded-vim/README.md). Release tooling is documented
-in [RELEASE.md](RELEASE.md).
+See [architecture](docs/architecture.md) and [release steps](RELEASE.md).
 
 ## License
 

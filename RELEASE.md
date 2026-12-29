@@ -12,34 +12,11 @@ This document explains how to release a new version of the `sp` application and 
 
 3. **GitHub Token**: A GitHub token with appropriate permissions for creating releases and pushing to the tap repository.
 
-## Current candidate: v0.23.0-rc.1
+## Release scope
 
-Local preparation targets **v0.23.0-rc.1**, not a stable-channel promotion.
-The opt-in embedded Vim editor and same-key passphrase changes are new; the
-experimental MCP executable remains source-only and is not a packaged release
-product. See [candidate notes](docs/release-notes.md) and
-[the current preflight](docs/release-preflight.md). No candidate tag, push,
-publication or tap update is authorized by preparation. v0.22.0 is unchanged.
-
-Before tagging, the release owner must confirm all hosted CI on the exact commit,
-including native matrix, passphrase/privacy PTYs and the candidate version/limits.
-No native editor/terminal/PTY/browser or sandbox probes may be run inside pi.
-Full `cmd/sp` tests include external-editor helpers; run those and manual terminal
-checks outside pi. Headless subsets and compilation are not a full CI pass.
-Do not run `make ci` inside pi as a workaround: it includes those full tests and
-an unversioned build output.
-
-After explicit owner approval and green hosted CI, check that the proposed tag
-is unused remotely outside pi, then create/push only that single RC tag. These
-commands are documentation, not performed by preparation:
-
-```bash
-git tag -a v0.23.0-rc.1 -m 'Release v0.23.0-rc.1'
-git push origin refs/tags/v0.23.0-rc.1
-```
-
-The stable-only helper below does not accept RC versions. An RC skips Homebrew
-stable uploads; a later stable promotion requires its own approval and rebuild.
+Review [the migration notes](docs/release-notes.md) before tagging. This is a
+breaking change: new pages are shared plaintext and older binaries cannot read
+the new format. The experimental MCP executable remains source-only.
 
 ## Release Steps
 
@@ -53,17 +30,11 @@ git status --short
 git branch --show-current
 make ci                   # tidy, pinned lint, race/coverage, release checks, vuln, build
 goreleaser check
-make privacy-terminal     # macOS/Linux; fresh synthetic stores only
-make ux-terminal
-make design-terminal
+make fuzz
 ```
 
 Local success is not proof that GitHub's native Linux/macOS/Windows matrix,
-Codecov, publication permissions, or tap updates will pass. Use the
-[preflight record](docs/release-preflight.md) and review the
-[release notes](docs/release-notes.md). The preflight separates owner-reported
-hosted results from historical local checks and the sandbox-blocked container
-operation; the latter was not retried inside pi.
+Codecov, publication permissions, or tap updates will pass. Confirm hosted CI on the exact commit before publishing.
 
 **History rewrite warning:** `TODO.md` was removed with `git-filter-repo`, which
 changed branch and existing local tag IDs. Do not `git pull` old history back in,
@@ -71,15 +42,6 @@ use `git push --tags`, or force-update published tags as part of this release.
 Coordinate the branch/history cleanup separately, inspect the remote's current
 OID without fetching old objects, and use an explicit expected-OID lease for an
 approved branch rewrite. Existing tag cleanup requires a separate decision.
-The release owner reported all hosted CI green through the final preparation
-commit `b8f4eb3`, plus the v0.22.0-rc.3 GoReleaser workflow green. The annotated
-`v0.22.0` tag now points at `b8f4eb34d0e45416395920718bc605c42b9d1dd5`.
-Earlier Linux/Windows failures are fixed; keep their RC tags and the stable tag
-unchanged. User-supplied GitHub metadata confirms stable v0.22.0 publication on
-November 3, 2026, with five platform archives and the checksum manifest uploaded.
-Downloaded checksums/version metadata and the Homebrew update remain unverified
-here. See the preflight for current versus historical evidence.
-
 **Scope limits:** Windows interactive flows currently fail closed pending a
 safe console adapter. The blocked live exercise, independent audit and broader
 native GUI/accessibility validation are not completed by CI. A stable release
@@ -87,14 +49,7 @@ channel does not certify these capabilities; retain the release notes' limits.
 
 ### 2. Publish a prepared tag or create a future release
 
-**Current v0.22.0 is already published:** supplied GitHub release metadata records
-`2026-11-03T22:41:36Z`, non-draft and non-prerelease. Do not run the tag-creation
-helper again, move its tag onto newer `main` commits, or overwrite existing
-release assets. Remaining workflow/tap and downloaded-asset evidence is separate
-from the completed publication; record those results when supplied.
-
-**Future stable promotion:** choose an approved, unused version. The v0.23.0
-commands below are examples only, not approval to promote this RC to stable.
+Choose an approved, unused version. The commands below are examples only.
 
 First push only the approved branch update and wait for **all** hosted CI jobs
 to pass on that exact commit. Confirm the version and platform/security limits
@@ -144,7 +99,7 @@ When you push a tag, GitHub Actions will automatically:
    - Linux (amd64, arm64)
    - Windows (amd64)
 
-2. **Create GitHub Release**: Upload the binaries and publish `docs/release-notes.md`, including compatibility and privacy limitations
+2. **Create GitHub Release**: Upload the binaries and publish `docs/release-notes.md`, including compatibility and migration instructions
 
 3. **Update Homebrew Tap**: Automatically update the formula in `homebrew-sp` with:
    - New version number
@@ -155,7 +110,7 @@ When you push a tag, GitHub Actions will automatically:
 
 Confirm the stable release is not marked prerelease; check all five archives,
 checksums, licenses and binary version/commit metadata. Then verify that the tap
-formula names v0.22.0, its four supported-platform URLs and their matching SHA256
+formula names the approved version, its four supported-platform URLs and their matching SHA256
 hashes. No native Windows interactive support is implied by its Windows archive.
 
 For offline checksum and packaging-layout checks of an explicitly downloaded
@@ -163,11 +118,10 @@ bundle, use the standard-library helper on a supported POSIX host:
 
 ```bash
 python3 -B scripts/verify_release_assets.py /absolute/disposable-assets \
-  --manifest /absolute/disposable-assets/checksums.txt --require-embedded-vim
+  --manifest /absolute/disposable-assets/checksums.txt
 ```
 
-For v0.22 and earlier bundles omit `--require-embedded-vim`; v0.23+ bundles must
-include all 15 embedded-engine notices. A partial notice set is always rejected.
+Only use `--require-embedded-vim` for historical bundles containing the Vim engine.
 
 The directory must contain exactly the five expected archives and, if kept there,
 the manifest. Use regular, singly linked files and a quiescent directory with no
@@ -298,7 +252,7 @@ GOOS=darwin GOARCH=amd64 go build -o sp-darwin-amd64 ./cmd/sp
 ```
 
 `make ci` runs the local counterparts (`deps → pinned lint → race/coverage →
-hermetic release-helper tests → vulnerability scan → build`). Native matrix execution, POSIX PTYs, Linux fuzz
+hermetic release-helper tests → vulnerability scan → build`). Native matrix execution, Linux fuzz
 checks, and external coverage upload are separate jobs/steps in GitHub Actions;
 local preflight does not replace those results.
 
