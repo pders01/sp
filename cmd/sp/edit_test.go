@@ -26,7 +26,7 @@ func TestEditAndSaveRecovery(t *testing.T) {
 	if strings.ContainsAny(os.Args[0], " \t\n") {
 		t.Skip("editor command parser does not yet support quoted executable paths")
 	}
-	for _, mode := range []string{"success", "unchanged", "conflict", "shared", "policy", "failure"} {
+	for _, mode := range []string{"success", "unchanged", "conflict", "shared", "failure"} {
 		t.Run(mode, func(t *testing.T) {
 			mgr := testManager(t)
 			note := &scratchpad.Scratchpad{Date: "2024-01-01", Content: "original"}
@@ -46,21 +46,12 @@ func TestEditAndSaveRecovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = editAndSave(mgr, ed, note.Date)
-			wantError := mode == "conflict" || mode == "shared" || mode == "policy" || mode == "failure"
+			wantError := mode == "conflict" || mode == "shared" || mode == "failure"
 			if (err != nil) != wantError {
 				t.Fatalf("editAndSave error = %v, mode = %s", err, mode)
 			}
 			if (mode == "conflict" || mode == "shared") && !errors.Is(err, scratchpad.ErrConflict) {
 				t.Errorf("save error = %v, want ErrConflict", err)
-			}
-			if mode == "policy" {
-				if !errors.Is(err, scratchpad.ErrPrivacyPolicyChanged) {
-					t.Fatalf("changed store policy not recognized: %v", err)
-				}
-				if unlockErr := mgr.Unlock([]byte("synthetic editor test passphrase")); unlockErr != nil {
-					t.Fatal(unlockErr)
-				}
-				defer mgr.Lock()
 			}
 			path, readErr := os.ReadFile(record)
 			if readErr != nil {
@@ -83,6 +74,8 @@ func TestEditAndSaveRecovery(t *testing.T) {
 			}
 			want := "original"
 			switch mode {
+			case "shared":
+				want = "original\n\n### Updates\n\n- concurrent\n"
 			case "success":
 				want = "edited"
 			case "conflict":
@@ -111,19 +104,12 @@ func TestCLIEditorHelperProcess(_ *testing.T) {
 			os.Exit(2)
 		}
 	}
-	if mode == "conflict" || mode == "shared" || mode == "policy" {
+	if mode == "conflict" || mode == "shared" {
 		mgr, err := scratchpad.NewManagerAt(os.Getenv("SP_CLI_STORAGE"))
 		if err != nil {
 			os.Exit(2)
 		}
-		switch mode {
-		case "policy":
-			if err = mgr.EnablePrivacy([]byte("synthetic editor test passphrase")); err != nil {
-				os.Exit(2)
-			}
-			mgr.Lock()
-			return
-		case "shared":
+		if mode == "shared" {
 			if err = mgr.Append("2024-01-01", "Updates", "synthetic", []string{"concurrent"}); err != nil {
 				os.Exit(2)
 			}

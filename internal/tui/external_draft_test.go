@@ -4,8 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -42,9 +40,9 @@ func TestRetainedExternalDraftFollowsDateAcrossViewsAndIsNotOverwritten(t *testi
 	if app.nb.review.current != current || app.nb.review.draft != draft {
 		t.Fatal("comparison did not preserve snapshots")
 	}
-	app.Update(privacyKey("a"))
+	app.Update(testKey("a"))
 	app.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
-	app.Update(privacyKey("d"))
+	app.Update(testKey("d"))
 	if app.templateChooser != nil || app.nb.review == nil {
 		t.Fatal("review forwarded an underlying action")
 	}
@@ -68,52 +66,8 @@ func TestRetainedExternalDraftFollowsDateAcrossViewsAndIsNotOverwritten(t *testi
 	var baseline string
 	app.external.save = func(_ string, original, _ string) error { baseline = original; return nil }
 	app.nb.Update(editDoneMsg{date: date, baseline: editstate.Baseline{Text: current}, path: newPath, cleanup: func() { _ = os.Remove(newPath) }})
-	if baseline != current || app.cal.days.Preview(date) != draft || len(app.recoveries) != 1 {
+	if baseline != current || app.cal.days.Plaintext(date) != draft || len(app.recoveries) != 1 {
 		t.Fatal("reviewed save did not use current baseline or sync views")
-	}
-}
-
-func TestExplicitExternalRecoveryStartsWithReviewAndRefusesPrivateMode(t *testing.T) {
-	const date = "2026-01-01"
-	path := filepath.Join(t.TempDir(), "sp-old-session.md")
-	if err := os.WriteFile(path, []byte("old session draft"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	app := workflowApp(t, ModeCalendar, map[string]string{date: "saved"})
-	app.external.SetEditor(&editor.Editor{}, func(string, string, string) error { return nil }, func(string) (string, error) { return "saved", nil })
-	if err := app.ReviewExternalRecovery(date, path); err != nil || app.nb.review == nil || app.Mode() != ModeNotebook || app.canPop {
-		t.Fatalf("explicit recovery did not start a standalone review: %v", err)
-	}
-	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	if data, err := os.ReadFile(path); err != nil || string(data) != "old session draft" {
-		t.Fatal("closing initial recovery changed the draft")
-	}
-	app.SetPrivacy(PrivacyHooks{})
-	if err := app.ReviewExternalRecovery(date, path); err == nil {
-		t.Fatal("private mode accepted an external recovery path")
-	}
-}
-
-func TestProtectionDropsExternalReviewButKeepsRecovery(t *testing.T) {
-	const date, draft = "2026-01-01", "synthetic retained draft"
-	app := workflowApp(t, ModeNotebook, map[string]string{date: "saved"})
-	app.external.SetEditor(&editor.Editor{}, func(string, string, string) error {
-		return scratchpad.ErrConflict
-	}, func(string) (string, error) { return "current", nil })
-	msg := workflowEdit(t, date, "saved", draft)
-	app.Update(msg)
-	app.Update(privacyKey("e"))
-	if app.nb.review == nil || app.nb.review.draft != draft {
-		t.Fatal("expected a retained plaintext comparison")
-	}
-	app.SetPrivacy(PrivacyHooks{})
-	if app.nb.review != nil || len(app.external.drafts) != 0 || strings.Contains(app.View(), draft) {
-		t.Fatal("protected viewer retained a plaintext comparison or baseline")
-	}
-	var report strings.Builder
-	app.ReportRecoveries(&report)
-	if data, err := os.ReadFile(msg.path); err != nil || string(data) != draft || !strings.Contains(report.String(), strconv.Quote(msg.path)) {
-		t.Fatal("protection lost the retained buffer or its recovery path")
 	}
 }
 
@@ -128,12 +82,12 @@ func TestMissingExternalDraftCanReloadSavedTextWithoutDeletingReference(t *testi
 	missing := filepath.Join(tmp, "sp-missing.md")
 	app.external.drafts[date] = editDoneMsg{date: date, baseline: editstate.Baseline{Text: "base"}, path: missing}
 	app.nb.startEdit(date)
-	app.Update(privacyKey("d"))
+	app.Update(testKey("d"))
 	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if app.nb.review == nil {
 		t.Fatal("missing draft authorized replacement")
 	}
-	app.Update(privacyKey("r"))
+	app.Update(testKey("r"))
 	app.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if app.nb.review != nil || len(app.recoveries) != 1 {
 		t.Fatal("saved-text reload failed")

@@ -111,7 +111,7 @@ func TestYearViewExplainsWholeMonthDateRanges(t *testing.T) {
 	cal.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	for month := time.January; month <= time.December; month++ {
 		cal.SetCursor(fmt.Sprintf("2026-%02d-15", month))
-		cal.Update(privacyKey("y"))
+		cal.Update(testKey("y"))
 		focus := cal.focusLine()
 		if !strings.Contains(focus, month.String()+" 2026") || !strings.Contains(focus, "full month") || !strings.Contains(focus, "active range") {
 			t.Fatalf("missing month timeline legend: %q", focus)

@@ -47,36 +47,6 @@ func TestBufferRecoveryIndexPersistsMetadataWithoutOpeningExternalPath(t *testin
 	}
 }
 
-func TestRecoveryDiscoveryIsLockedMetadataOnlyAndReportsPartialErrors(t *testing.T) {
-	dir := t.TempDir()
-	m, managerErr2 := NewManagerAt(dir)
-	if managerErr2 != nil {
-		t.Fatal(managerErr2)
-	}
-	candidate := ".sp-recovery-2026-01-01-" + strings.Repeat("a", 32) + ".age"
-	if err := os.WriteFile(filepath.Join(dir, candidate), []byte("not authenticated ciphertext"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, ".sp-buffer-recovery-broken.json"), []byte("{bad"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(dir, ".sp-recovery-2026-01-02-"+strings.Repeat("b", 32)+".age"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if runtime.GOOS != "windows" {
-		if err := os.Symlink(filepath.Join(dir, "missing"), filepath.Join(dir, ".sp-recovery-2026-01-03-"+strings.Repeat("c", 32)+".age")); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got, managerErr2 := m.ListRecoveries()
-	if managerErr2 == nil || len(got) != 1 || !got[0].Encrypted || got[0].Date != "2026-01-01" {
-		t.Fatalf("discovery = %+v, %v", got, managerErr2)
-	}
-	if m.IsUnlocked() {
-		t.Fatal("listing unlocked the store")
-	}
-}
-
 func TestRecoveryIndexRejectsMetadataTooLargeToDiscover(t *testing.T) {
 	m, err := NewManagerAt(t.TempDir())
 	if err != nil {

@@ -8,8 +8,7 @@ import (
 	"github.com/pders01/sp/internal/scratchpad"
 )
 
-// Deliberately narrow: neither adapter nor a backend implementation needs a
-// private load, identity, unlock, recovery, editor, or template interface.
+// The adapter can read a day and append bullets, not migrate or replace it.
 type sharedStore interface {
 	ReadShared(string) (*scratchpad.SharedPage, error)
 	AppendDetailed(string, string, string, []string) (*scratchpad.AppendResult, error)

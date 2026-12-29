@@ -42,48 +42,15 @@ func TestNotebookTodayShortcutDoesNotPublish(t *testing.T) {
 	if a.nb.GetCurrentPage() != "2001-02-03" {
 		t.Fatal("paste moved the selection")
 	}
-	a.Update(privacyKey("t"))
+	a.Update(testKey("t"))
 	if a.nb.GetCurrentPage() != time.Now().Format(time.DateOnly) || len(a.days.Dates()) != 1 {
 		t.Fatal("today shortcut used stale startup date or published an empty record")
 	}
 }
 
-func TestNotebookEmptyPrivateCreationResumesAfterUnlockWithoutPhantomSave(t *testing.T) {
-	for _, locked := range []bool{false, true} {
-		app := workflowApp(t, ModeNotebook, nil)
-		unlocked, saves := !locked, 0
-		app.SetPrivacy(PrivacyHooks{
-			IsUnlocked: func() bool { return unlocked },
-			Unlock:     func([]byte) error { unlocked = true; return nil },
-			Load: func(date string) (PrivatePage, error) {
-				if date != app.nb.today {
-					t.Fatal("creation loaded the wrong date")
-				}
-				return PrivatePage{Locked: !unlocked}, nil
-			},
-			Save: func(string, string, string) error { saves++; return nil },
-		})
-		app.Update(privacyKey("e"))
-		if locked {
-			if app.privacy.prompt == nil {
-				t.Fatal("locked creation did not prompt")
-			}
-			app.Update(privacyKey("synthetic"))
-			app.Update(tea.KeyMsg{Type: tea.KeyEnter})
-		}
-		if app.privacy.editor == nil || app.nb.GetCurrentPage() != app.nb.today || len(app.days.Dates()) != 0 || saves != 0 {
-			t.Fatal("creation failed or manufactured a saved note")
-		}
-		app.Update(tea.KeyMsg{Type: tea.KeyEsc})
-		if app.privacy.editor != nil || len(app.days.Dates()) != 0 || saves != 0 || !strings.Contains(app.View(), "No personal note for this day") {
-			t.Fatal("unchanged cancellation persisted a note or hid absence")
-		}
-	}
-}
-
 func TestEmptyNotebookLiteralEnterTextDoesNotCreate(t *testing.T) {
 	app := workflowApp(t, ModeNotebook, nil)
-	app.Update(privacyKey("enter"))
+	app.Update(testKey("enter"))
 	if len(app.nb.pages) != 0 || app.IsQuitting() {
 		t.Fatal("literal key-name text triggered an empty-state creation")
 	}
@@ -95,7 +62,7 @@ func TestNotebookEmptyViewIsBoundedAndClosingDoesNotCreate(t *testing.T) {
 		app.Update(size)
 		assertFrameFits(t, app.View(), size)
 	}
-	app.Update(privacyKey("q"))
+	app.Update(testKey("q"))
 	if len(app.nb.pages) != 0 || len(app.days.Dates()) != 0 {
 		t.Fatal("closing the empty notebook created a note")
 	}

@@ -32,11 +32,18 @@ func TestExternalSaverChecksOriginalContent(t *testing.T) {
 	if err = mgr.Append(note.Date, "Updates", "synthetic", []string{"concurrent"}); err != nil {
 		t.Fatal(err)
 	}
-	if err = save(note.Date, "newer content", "fresh edits"); err != nil {
-		t.Fatalf("save after reloading = %v", err)
+	if err = save(note.Date, "newer content", "stale edits"); !errors.Is(err, scratchpad.ErrConflict) {
+		t.Fatalf("concurrent append not detected: %v", err)
 	}
 	got, err = mgr.GetByDate(note.Date)
-	if err != nil || got.Content != "fresh edits" || !strings.Contains(got.SharedSnapshot().Content, "concurrent") {
-		t.Fatal("inline edit lost the concurrent shared update or did not publish")
+	if err != nil || !strings.Contains(got.Content, "concurrent") {
+		t.Fatal("agent update lost")
+	}
+	if err = save(note.Date, got.Content, "human revision"); err != nil {
+		t.Fatal(err)
+	}
+	page, err := mgr.ReadShared(note.Date)
+	if err != nil || page.Content != "human revision" {
+		t.Fatal("agent did not see human edit")
 	}
 }

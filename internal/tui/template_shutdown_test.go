@@ -76,10 +76,8 @@ func TestTemplateWorkflowInheritedPipesCancelAndShutdown(t *testing.T) {
 				// No store or publication is involved in this synthetic applier.
 				return TemplateApplyResult{}, err
 			})
-			app.Update(privacyKey("a"))
-			locked := false
-			app.SetPrivacy(PrivacyHooks{Lock: func() { locked = true }})
-			app.Update(privacyKey(" "))
+			app.Update(testKey("a"))
+			app.Update(testKey(" "))
 			completion := templateWorkflowStart(t, app)
 			attempt := app.templateChooser.attempt
 			date := app.templateChooser.date
@@ -104,12 +102,12 @@ func TestTemplateWorkflowInheritedPipesCancelAndShutdown(t *testing.T) {
 			case "escape":
 				app.Update(tea.KeyMsg{Type: tea.KeyEsc})
 			case "quit":
-				if _, cmd := app.Update(privacyKey("q")); cmd == nil || !app.IsQuitting() {
+				if _, cmd := app.Update(testKey("q")); cmd == nil || !app.IsQuitting() {
 					t.Fatal("quit did not request shutdown")
 				}
 			}
 			// Only this goroutine owns the App until it joins; the test's
-			// deadline detects stalls without racing App/Privacy state access.
+			// deadline detects stalls without racing App state access.
 			closed := make(chan struct{})
 			safeToClose = false
 			go func() {
@@ -122,7 +120,7 @@ func TestTemplateWorkflowInheritedPipesCancelAndShutdown(t *testing.T) {
 			select {
 			case <-closed:
 			case <-time.After(1500 * time.Millisecond):
-				t.Error("template work stalled shutdown/key release on inherited pipes")
+				t.Error("template work stalled shutdown on inherited pipes")
 				select {
 				case <-closed:
 				case <-time.After(6 * time.Second):
@@ -132,9 +130,6 @@ func TestTemplateWorkflowInheritedPipesCancelAndShutdown(t *testing.T) {
 				}
 			}
 			safeToClose = true
-			if !locked {
-				t.Error("shutdown did not reach privacy key release")
-			}
 			select {
 			case <-attempt.done:
 			default:

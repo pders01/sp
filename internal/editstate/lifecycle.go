@@ -8,7 +8,7 @@ import (
 	"github.com/pders01/sp/internal/scratchpad"
 )
 
-// Baseline contains potentially private text. Never include it in diagnostics.
+// Baseline contains the original text. Never include it in diagnostics.
 // Unconfirmed belongs to this exact published text, not to subsequent edits.
 type Baseline struct {
 	Text        string
@@ -65,22 +65,4 @@ func (b *Baseline) Save(draft string, publish func(original, content string) err
 	default:
 		return Rejected, err
 	}
-}
-
-var ErrRecoveryReceipt = errors.New("recovery returned no artifact path")
-
-// Receipt is independent of the daily note's publication. A path can be
-// reportable even when the editor must remain open for another attempt.
-type Receipt struct {
-	Path    string
-	Durable bool
-}
-
-// Recovery validates the result of an encrypted sealer. A nil error without
-// a publication path must never authorize releasing the only known draft.
-func Recovery(path string, err error) (Receipt, error) {
-	if path == "" && err == nil {
-		err = ErrRecoveryReceipt
-	}
-	return Receipt{Path: path, Durable: err == nil}, err
 }

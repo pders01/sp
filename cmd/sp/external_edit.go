@@ -14,13 +14,7 @@ import (
 // for the bare `sp` flow and as a fallback when the TUI couldn't wire
 // the editor inline.
 func editAndSave(mgr *scratchpad.Manager, ed *editor.Editor, pickedDate string) error {
-	private, err := mgr.PrivacyEnabled()
-	if err != nil {
-		return err
-	}
-	if private {
-		return fmt.Errorf("private notes require the built-in in-memory editor")
-	}
+	var err error
 	var sp *scratchpad.Scratchpad
 	if pickedDate == "" {
 		sp, err = mgr.GetToday()
@@ -44,11 +38,11 @@ func editAndSave(mgr *scratchpad.Manager, ed *editor.Editor, pickedDate string) 
 	}
 
 	// Unlike inline review, this one-shot edit owns the original record.
-	// Keep its exact revision, even if only shared updates changed.
+	// Keep its exact revision, including intervening agent appends.
 	baseline := editstate.Baseline{Text: sp.Content}
 	outcome, err := baseline.Save(newContent, func(_, draft string) error {
 		sp.Content = draft
-		return mgr.SaveWithPrivacyPolicy(sp, false)
+		return mgr.Save(sp)
 	})
 	if err != nil {
 		if outcome.Published() {

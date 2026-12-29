@@ -16,8 +16,7 @@ type PasteMsg string
 // validate the result as data, never reinterpret it as shortcuts.
 // Bubbles 0.18 calls its asynchronous clipboard result pasteMsg; newer versions
 // export PasteMsg. Recognize only that package's string message, before its
-// sanitizer can turn an invalid secret into a different one. No clipboard
-// command is ever invoked by this editor or by the unlock prompt.
+// sanitizer can change the supplied text.
 func LiteralPaste(msg tea.Msg) (string, bool) {
 	// A decoded batch is literal text, never a sequence of shortcut keys.
 	// The raw adapter validates bytes before Tea can produce lossy runes;

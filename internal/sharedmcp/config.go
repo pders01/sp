@@ -1,4 +1,4 @@
-// Package sharedmcp implements an experimental, bounded, shared-only stdio
+// Package sharedmcp implements an experimental, bounded daily page stdio
 // protocol subset. It is not an externally verified MCP implementation.
 package sharedmcp
 

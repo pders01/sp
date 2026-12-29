@@ -46,7 +46,7 @@ func newRootCommand(factory managerFactory) *cobra.Command {
 		SilenceErrors: true, // Execute owns the single diagnostic and exit code.
 		SilenceUsage:  true, // Help is explicit; failures should not dump the command tree.
 		Version:       VersionInfo(),
-		Short:         "A daily scratchpad for notes and todos",
+		Short:         "One plaintext page per day, shared by you and your agents",
 		Example: `  sp      # Edit today
   sp -n   # Notebook (Enter/e: edit)
   sp -c   # Calendar (Enter: notebook; e: edit directly)`,
@@ -63,18 +63,7 @@ func newRootCommand(factory managerFactory) *cobra.Command {
 	}
 	cmd.Flags().BoolVarP(&view.calendar, "calendar", "c", false, "Browse dates")
 	cmd.Flags().BoolVarP(&view.notebook, "notebook", "n", false, "Browse notes")
-	cmd.AddGroup(
-		&cobra.Group{ID: "shared", Title: "Shared notes:"},
-		&cobra.Group{ID: "privacy", Title: "Privacy:"},
-		&cobra.Group{ID: "utilities", Title: "Utilities:"},
-	)
-	appendCmd, sharedCmd, privacyCmd := newAppendCommand(factory), newSharedCommand(factory), newPrivacyCommand(factory)
-	appendCmd.GroupID, sharedCmd.GroupID, privacyCmd.GroupID = "shared", "shared", "privacy"
-	editCmd := newEditCommand(factory)
-	editCmd.GroupID = "privacy"
-	cmd.AddCommand(appendCmd, sharedCmd, privacyCmd, editCmd)
-	cmd.SetHelpCommandGroupID("utilities")
-	cmd.SetCompletionCommandGroupID("utilities")
+	cmd.AddCommand(newAppendCommand(factory), newReadCommand(factory), newRecoverCommand(factory), newMigrateCommand(factory))
 	return cmd
 }
 
@@ -90,8 +79,6 @@ func runScratchpad(factory managerFactory, view viewFlags) error {
 	if err != nil {
 		return fmt.Errorf("failed to initialize scratchpad manager: %w", err)
 	}
-	defer mgr.Lock()
-	// Viewers check policy and migration state while building the index.
 	if view.calendar || view.notebook {
 		cfg, notices := loadUIConfiguration()
 		mode := tui.ModeCalendar
@@ -100,29 +87,8 @@ func runScratchpad(factory managerFactory, view viewFlags) error {
 		}
 		return runApp(mgr, cfg, app.ViewerOptions{Mode: mode, Notices: notices})
 	}
-	private, err := mgr.PrivacyEnabled()
-	if err != nil {
-		return fmt.Errorf("failed to inspect privacy settings: %w", err)
-	}
-	if private {
-		status, statusErr := mgr.PrivacyStatus()
-		if statusErr != nil {
-			return fmt.Errorf("failed to inspect privacy status: %w", statusErr)
-		}
-		if len(status.PlaintextDates) > 0 {
-			fmt.Fprintln(os.Stderr, app.MigrationWarning)
-		}
-	}
-
-	cfg, notices := loadUIConfiguration()
+	_, notices := loadUIConfiguration()
 	printConfigurationNotices(os.Stderr, notices)
-	// Never resolve an external editor for an encrypted store.
-	if private {
-		if cfg.Editor.Private == "vim" {
-			return editPrivateVim(mgr, "")
-		}
-		return editPrivateAndSave(mgr, "", cfg.UI.Theme)
-	}
 	ed, err := editor.NewEditor()
 	if err != nil {
 		return fmt.Errorf("failed to initialize editor: %w", err)
@@ -134,7 +100,6 @@ func runApp(mgr *scratchpad.Manager, cfg *config.Config, options app.ViewerOptio
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return errors.New("notebook and calendar require interactive terminal input and output")
 	}
-	options.Vim = viewerVim(mgr, defaultMemoryDeps())
 	return app.RunViewer(mgr, cfg, options, os.Stderr, func(view *tui.App) error {
 		return view.Run(os.Stdin)
 	})

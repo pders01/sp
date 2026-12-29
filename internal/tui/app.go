@@ -6,7 +6,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/pders01/sp/internal/notebook"
 	"github.com/pders01/sp/internal/scratchpad"
-	"github.com/pders01/sp/internal/terminal"
 )
 
 // AppMode picks the initial view the router renders. ModeCalendar is
@@ -28,22 +27,21 @@ const (
 // just internal mode flips — no nested tea programs, no terminal
 // re-init flicker between views.
 type App struct {
-	days             *notebook.Index
-	external         *externalEdits
-	loadPlaintext    func(string) (notebook.PlaintextPage, error)
-	cal              *Calendar
-	nb               *Notebook
-	mode             AppMode
-	canPop           bool
-	quitting         bool
-	waitSignal       tea.Cmd          // Private viewer only; rearmed after failed recovery.
-	screen           *terminal.Screen // Shared only during a viewer/Vim session.
+	days     *notebook.Index
+	external *externalEdits
+	loadPage func(string) notebook.Day
+	cal      *Calendar
+	nb       *Notebook
+	mode     AppMode
+	canPop   bool
+	quitting bool
+
 	templates        []DayTemplate
 	appliedTemplates map[string]map[string]bool
 	applyTemplates   TemplateApplier
 	templateResolver func() error
 	templateChooser  *templateChooser
-	privacy          *privacyState
+
 	dateJump         *dateJumpPrompt
 	recoveries       []scratchpad.RecoveryReference
 	recoveryWarnings map[string]string
@@ -52,7 +50,7 @@ type App struct {
 }
 
 // NewApp gives both views the same saved-day index. Only the reader owns
-// navigation through unsaved dates and the selected decrypted document.
+// navigation through unsaved dates and the selected page.
 func NewApp(days *notebook.Index, mode AppMode) *App {
 	return newAppAt(days, mode, time.Now().Format(time.DateOnly))
 }
@@ -76,7 +74,7 @@ func newAppAt(days *notebook.Index, mode AppMode, today string) *App {
 	}
 	external.onChange, external.onLoad = app.noteChanged, app.noteLoaded
 	external.onRecovery, external.onConsumed = app.trackRecovery, app.consumedRecovery
-	if !days.Protected() && mode == ModeNotebook {
+	if mode == ModeNotebook {
 		nb.updateViewportContent()
 	}
 	return app
@@ -88,19 +86,13 @@ func (a *App) Views() (*Calendar, *Notebook) { return a.cal, a.nb }
 // Init starts the one application-wide appearance subscription. Both views
 // share its preference/resolution without sharing transient status banners.
 func (a *App) Init() tea.Cmd {
-	return tea.Batch(a.cal.Init(), a.waitSignal)
+	return a.cal.Init()
 }
 
 // Close releases resources held by the sub-views. Safe to call after
 // the program exits.
 func (a *App) Close() {
 	a.closeTemplateWork()
-	if err := a.closePrivacy(); err != nil {
-		if a.recoveryWarnings == nil {
-			a.recoveryWarnings = make(map[string]string)
-		}
-		a.recoveryWarnings["privacy-session"] = "Private draft recovery failed during shutdown: " + err.Error()
-	}
 	a.cal.Close()
 	a.nb.Close()
 }
@@ -114,9 +106,6 @@ func (a *App) resize(size tea.WindowSizeMsg) {
 	if a.dateJump != nil {
 		a.dateJump.resize(width, height)
 	}
-	if a.privacy != nil {
-		a.privacy.resize(width, height)
-	}
 	if c := a.templateChooser; c != nil && c.keyHelp != nil {
 		c.keyHelp.resize(width, height)
 	}
@@ -126,7 +115,7 @@ func (a *App) updateCalendar(msg tea.Msg) (tea.Model, tea.Cmd) {
 	previous := a.cal.CursorDate()
 	_, cmd := a.cal.Update(msg)
 	if date := a.cal.CursorDate(); date != "" && date != previous {
-		a.refreshPublicPage(date)
+		a.refreshPage(date)
 	}
 
 	if a.cal.quitting {
@@ -144,23 +133,15 @@ func (a *App) updateCalendar(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (a *App) drillToNotebook(date string) {
 	a.nb.AddPage(date)
 	a.nb.SetCurrentDate(date)
-	a.refreshPublicPage(date)
+	a.refreshPage(date)
 	a.mode = ModeNotebook
-	a.refreshReader()
 }
 
 func (a *App) updateNotebook(msg tea.Msg) (tea.Model, tea.Cmd) {
-	previousDate, wasShared := a.nb.GetCurrentPage(), a.nb.sharedActive()
+	previousDate := a.nb.GetCurrentPage()
 	_, cmd := a.nb.Update(msg)
-	dateChanged := a.nb.GetCurrentPage() != previousDate
-	if dateChanged || (a.nb.sharedActive() && !wasShared) {
-		// Refresh on selection and on explicit entry, even without a cached hint.
-		a.refreshPublicPage(a.nb.GetCurrentPage())
-	}
-	if !a.nb.sharedActive() && (dateChanged || (wasShared && !a.nb.IsQuitting())) {
-		// Explicit return loads the selected personal day, including same-date
-		// returns where the public data may have changed while reading.
-		a.refreshReader()
+	if a.nb.GetCurrentPage() != previousDate {
+		a.refreshPage(a.nb.GetCurrentPage())
 	}
 
 	switch {
@@ -172,9 +153,6 @@ func (a *App) updateNotebook(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.cal.SetCursor(date)
 		}
 		a.nb.ClearState()
-		if a.privacy != nil {
-			a.nb.dropDocument()
-		}
 		if a.canPop {
 			a.mode = ModeCalendar
 			return a, nil
@@ -195,18 +173,12 @@ func (a *App) View() string {
 		return ""
 	}
 	switch a.focus().owner {
-	case closedOwner:
-		return a.closedView()
 	case dateOwner:
 		palette := a.cal.theme.Palette()
 		if a.mode == ModeNotebook {
 			palette = a.nb.theme.Palette()
 		}
 		return a.dateJump.view(palette)
-	case writerOwner:
-		return a.privacy.editor.View()
-	case unlockOwner:
-		return a.unlockView()
 	case templatesOwner:
 		return a.renderTemplateChooser()
 	}

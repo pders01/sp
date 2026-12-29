@@ -9,33 +9,21 @@ import (
 )
 
 // WriteRecoveryReport is called after the alternate screen is restored. Paths
-// are quoted (including controls); private text and passphrases never appear.
+// are quoted (including controls); note contents never appear.
 func WriteRecoveryReport(out io.Writer, refs []scratchpad.RecoveryReference) {
 	if len(refs) == 0 {
 		return
 	}
 	fmt.Fprintln(out, "Retained recovery artifacts (may be earlier drafts; not permanent backups):")
-	plain, encrypted := false, false
 	for _, ref := range refs {
-		plain, encrypted = plain || !ref.Encrypted, encrypted || ref.Encrypted
-		kind := "temporary editor buffer"
-		if ref.Encrypted {
-			kind = "encrypted recovery"
-		}
-		fmt.Fprintf(out, "  %s %s: %q\n", ref.Date, kind, ref.Path)
+		fmt.Fprintf(out, "  %s temporary editor buffer: %q\n", ref.Date, ref.Path)
 	}
-	fmt.Fprintln(out, "Discover recorded paths later: sp privacy recover --list")
-	if encrypted {
-		fmt.Fprintln(out, "Encrypted review: sp privacy recover <file> (unlock required)")
-	}
-	if plain {
-		fmt.Fprintln(out, "Plaintext review: sp privacy recover --plaintext-date <date> <file> (privacy disabled only)")
-	}
+	fmt.Fprintln(out, "Discover recorded paths later: sp recover --list")
+	fmt.Fprintln(out, "Review: sp recover --date <date> <file>")
 	fmt.Fprintln(out, "Review before saving; no automatic merge. Temporary buffers may be removed by the OS.")
 }
 
-// SetRecoveryRecorder persists only legacy buffer discovery metadata. Encrypted
-// recovery is already discoverable inside the store, without an extra index.
+// SetRecoveryRecorder persists only buffer discovery metadata.
 func (a *App) SetRecoveryRecorder(record, forget func(date, path string) error) {
 	a.recordRecovery, a.forgetRecovery = record, forget
 }
@@ -51,7 +39,7 @@ func (a *App) trackRecovery(ref scratchpad.RecoveryReference) {
 	if !found {
 		a.recoveries = append(a.recoveries, ref)
 	}
-	if !ref.Encrypted && a.recordRecovery != nil {
+	if a.recordRecovery != nil {
 		if a.recoveryWarnings == nil {
 			a.recoveryWarnings = make(map[string]string)
 		}
@@ -66,7 +54,7 @@ func (a *App) trackRecovery(ref scratchpad.RecoveryReference) {
 func (a *App) consumedRecovery(date, path string) {
 	found := false
 	for i := len(a.recoveries) - 1; i >= 0; i-- {
-		if a.recoveries[i].Date == date && a.recoveries[i].Path == path && !a.recoveries[i].Encrypted {
+		if a.recoveries[i].Date == date && a.recoveries[i].Path == path {
 			found = true
 			a.recoveries = append(a.recoveries[:i], a.recoveries[i+1:]...)
 		}

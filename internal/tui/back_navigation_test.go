@@ -12,8 +12,8 @@ func TestYearEscapeReturnsToMonthWithoutQuittingOrChangingFocus(t *testing.T) {
 	defer app.Close()
 	app.cal.SetCursor("2026-01-31")
 	app.cal.preferredDay = 31
-	app.Update(privacyKey("y"))
-	app.Update(privacyKey("?"))
+	app.Update(testKey("y"))
+	app.Update(testKey("?"))
 	if !strings.Contains(app.cal.keyHelp.content, "return to month") {
 		t.Fatal("year help does not identify Escape's destination")
 	}
@@ -32,9 +32,9 @@ func TestYearEscapeReturnsToMonthWithoutQuittingOrChangingFocus(t *testing.T) {
 }
 
 func TestQuitKeysStillQuitYearDirectly(t *testing.T) {
-	for _, key := range []tea.KeyMsg{privacyKey("q"), {Type: tea.KeyCtrlC}} {
+	for _, key := range []tea.KeyMsg{testKey("q"), {Type: tea.KeyCtrlC}} {
 		app := newTestApp(ModeCalendar)
-		app.Update(privacyKey("y"))
+		app.Update(testKey("y"))
 		app.Update(key)
 		if !app.IsQuitting() {
 			t.Fatal("hard quit was interpreted as back-navigation")
@@ -51,7 +51,7 @@ func TestNotebookBackHelpMatchesStandaloneAndNestedDestination(t *testing.T) {
 			app.Update(tea.KeyMsg{Type: tea.KeyEnter})
 			want = "return to calendar"
 		}
-		app.Update(privacyKey("?"))
+		app.Update(testKey("?"))
 		if !strings.Contains(app.nb.keyHelp.content, want) {
 			t.Fatal("notebook back help describes the wrong parent")
 		}

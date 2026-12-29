@@ -12,13 +12,6 @@ import (
 	"github.com/pders01/sp/internal/notebook"
 )
 
-// readerDocument is the active decrypted document or its load failure.
-// The zero value means no personal document is open. Presence, shared text,
-// template history and scroll positions have separate owners.
-type readerDocument struct {
-	date, text, loadError string
-}
-
 // Notebook represents the notebook view
 type Notebook struct {
 	pages              []string
@@ -27,9 +20,9 @@ type Notebook struct {
 	today              string // Session-start date for startup and creation.
 	diagnostics        string
 	viewport           viewport.Model
-	positions          map[string]int // Session-only offsets, never private text.
+	positions          map[string]int // Session-only offsets.
 	viewportDate       string         // The date actually rendered, not an index.
-	viewportReady      bool           // False for transient private/error projections.
+	viewportReady      bool           // False for load failures.
 	width              int
 	height             int
 	quitting           bool
@@ -39,13 +32,6 @@ type Notebook struct {
 	external           *externalEdits
 	templatesAvailable bool
 	dateJumpAvailable  bool
-	privacyEnabled     bool
-	privacyState       func() string
-	canRelock          bool
-	document           readerDocument
-	inspectShared      func(string) (PublicPage, error)
-	shared             *sharedUpdates
-	sharedPositions    map[string]int // Read-only shared offsets; never private text.
 	canPop             bool
 	keyHelp            *keyHelp
 	review             *externalDraftReview
@@ -54,17 +40,16 @@ type Notebook struct {
 func newNotebook(days *notebook.Index, today string, edits *externalEdits) *Notebook {
 	pages := days.Dates()
 	return &Notebook{
-		days:            days,
-		pages:           pages,
-		external:        edits,
-		positions:       make(map[string]int),
-		sharedPositions: make(map[string]int),
-		current:         notebookStartIndex(pages, today),
-		today:           today,
-		width:           80,
-		height:          24,
-		icons:           DefaultIconSet(),
-		theme:           newThemeWatcher(ThemePrefAuto),
+		days:      days,
+		pages:     pages,
+		external:  edits,
+		positions: make(map[string]int),
+		current:   notebookStartIndex(pages, today),
+		today:     today,
+		width:     80,
+		height:    24,
+		icons:     DefaultIconSet(),
+		theme:     newThemeWatcher(ThemePrefAuto),
 	}
 }
 
@@ -115,9 +100,7 @@ func (n *Notebook) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd := n.external.finish(msg, n.theme)
 		return n, cmd
 	case tea.KeyMsg:
-		if n.sharedActive() {
-			return n.updateShared(msg)
-		}
+
 		if n.review != nil {
 			var cmd tea.Cmd
 			n.review, cmd = n.external.updateReview(n.review, msg)
@@ -135,9 +118,7 @@ func (n *Notebook) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (n *Notebook) startEdit(date string) tea.Cmd {
-	if n.sharedActive() {
-		return nil
-	}
+
 	var cmd tea.Cmd
 	n.review, cmd = n.external.start(date, n.theme, n.width, n.height)
 	return cmd
@@ -167,9 +148,6 @@ func (n *Notebook) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		cmd := n.startEdit(n.editDate())
 		return n, cmd
-	case "c":
-		n.openShared()
-		return n, nil
 	case "ctrl+t":
 		n.theme.Cycle()
 		return n, nil
@@ -209,9 +187,7 @@ func (n *Notebook) View() string {
 	if n.quitting {
 		return ""
 	}
-	if n.sharedActive() {
-		return n.sharedView()
-	}
+
 	if n.keyHelp != nil {
 		return n.keyHelp.view(n.theme.Palette())
 	}
@@ -228,7 +204,7 @@ func (n *Notebook) View() string {
 }
 
 func (n *Notebook) headerTitle() string {
-	return withIcon(n.icons.Notebook, "Notebook · "+n.GetCurrentPage()+privacyBadge(n.privacyEnabled, n.privacyState))
+	return withIcon(n.icons.Notebook, "Notebook · "+n.GetCurrentPage())
 }
 
 func (n *Notebook) renderHeader() string {
@@ -241,7 +217,7 @@ func (n *Notebook) layoutViewport() {
 	n.viewport.SetYOffset(n.viewport.YOffset)
 }
 
-// renderDateStrip is shared by both readers, without personal editing actions.
+// renderDateStrip shows saved dates around the selection.
 func (n *Notebook) renderDateStrip() string {
 	if len(n.pages) == 0 {
 		return ""
@@ -320,44 +296,30 @@ func (n *Notebook) renderFooter() string {
 		{keys: "?/F1", label: "help", visible: true},
 	}, n.theme.Palette(), n.width)
 
-	footer := lipgloss.JoinVertical(lipgloss.Left, n.renderDateStrip(), help)
-	if n.hasShared() {
-		footer = n.theme.Palette().MutedText.Render(n.centerNotebookLine("Shared updates available · c view")) + "\n" + footer
-	}
-	return footer
+	return lipgloss.JoinVertical(lipgloss.Left, n.renderDateStrip(), help)
 }
 
 // updateViewportContent renders the current page's markdown content into the viewport
 func (n *Notebook) updateViewportContent() {
 	n.captureReadingPosition()
-	// Always replace the private viewport, even while the shared pane is open:
-	// relocking must drop its hidden decrypted display projection too.
-	defer n.refreshShared()
 	date := n.GetCurrentPage()
 	if date == "" {
 		n.setReadingContent("", false)
 		return
 	}
 	day := n.days.Day(date)
-	page := PrivatePage{HasPrivate: day.HasPrivate, LoadError: day.PersonalError}
+	var body string
 	switch {
-	case n.days.NeedsPlaintext(date) && page.LoadError == "":
-		page.LoadError = "not loaded"
-	case !n.privacyEnabled:
-		page.Private = n.days.Plaintext(date)
-	case n.document.date == date:
-		page.Private, page.LoadError = n.document.text, n.document.loadError
+	case day.LoadError != "":
+		body = insetNotebookBody(ansi.Wrap("Page unavailable: "+safeMarkdownDisplay(day.LoadError), max(1, n.width-4), ""))
+	case !day.Exists:
+		body = insetNotebookBody("No page for this day. Press e to start one.")
+	case day.Text == "":
+		body = insetNotebookBody("This note is empty. Press e to write.")
 	default:
-		page.Locked = true
+		body = n.renderMarkdown(day.Text)
 	}
-	n.setReadingContent(n.renderPrivateAreas(page), !page.Locked && page.LoadError == "")
-}
-
-// dropDocument removes both the reader's source and its rendered projection.
-// Keep the numeric reading position for the next successful personal load.
-func (n *Notebook) dropDocument() {
-	n.document = readerDocument{}
-	n.updateViewportContent()
+	n.setReadingContent(body, day.LoadError == "")
 }
 
 // SetPageContent inserts or refreshes a persisted page without changing focus.
@@ -388,9 +350,6 @@ func (n *Notebook) GetCurrentPage() string {
 func (n *Notebook) SetCurrentDate(date string) {
 	for i, p := range n.pages {
 		if p == date {
-			if n.document.date != date {
-				n.document = readerDocument{}
-			}
 			n.current = i
 			n.updateViewportContent()
 			return

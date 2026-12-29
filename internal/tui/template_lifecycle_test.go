@@ -15,10 +15,10 @@ func TestTemplateWorkflowLiteralKeyNamesCannotPublish(t *testing.T) {
 		t.Fatal("literal key-name text started work")
 		return TemplateApplyResult{}, nil
 	})
-	app.Update(privacyKey("a"))
+	app.Update(testKey("a"))
 	app.Update(tea.KeyMsg{Type: tea.KeySpace})
 	for _, text := range []string{"enter", "esc", "ctrl+c"} {
-		app.Update(privacyKey(text))
+		app.Update(testKey(text))
 	}
 	if app.templateChooser == nil || app.templateChooser.applying || app.IsQuitting() {
 		t.Fatal("literal text published/cancelled/quit")
@@ -33,7 +33,7 @@ func TestTemplateWorkflowCloseOwnsUnstartedCompletionAndReportsPublication(t *te
 		<-ctx.Done()
 		return TemplateApplyResult{Content: "PRIVATE_CANARY", Published: true}, ctx.Err()
 	})
-	app.Update(privacyKey("a"))
+	app.Update(testKey("a"))
 	app.Update(tea.KeyMsg{Type: tea.KeySpace})
 	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil {

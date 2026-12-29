@@ -20,8 +20,6 @@ func TestSaveTransitions(t *testing.T) {
 		{"confirmed", nil, Saved},
 		{"published", uncertain, SavedUnconfirmed},
 		{"conflict", conflict, Conflict},
-		{"policy", scratchpad.ErrPrivacyPolicyChanged, Rejected},
-		{"generation", scratchpad.ErrLocked, Rejected},
 		{"diagnostic only", errors.New(uncertain.Error()), Rejected},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -75,20 +73,5 @@ func TestUncertainBaselineSurvivesRejectedRetryAndReview(t *testing.T) {
 	}
 	if got, err = b.Save("changed", nil); err == nil || got != Rejected || !b.Pending("changed") {
 		t.Fatal("missing publisher accepted a draft")
-	}
-}
-
-func TestRecoveryRequiresPathAndConfirmation(t *testing.T) {
-	for _, path := range []string{"", "synthetic.age"} {
-		for _, cause := range []error{nil, scratchpad.ErrDurabilityUnconfirmed, scratchpad.ErrLocked} {
-			receipt, err := Recovery(path, cause)
-			wantErr := cause
-			if path == "" && cause == nil {
-				wantErr = ErrRecoveryReceipt
-			}
-			if receipt.Path != path || receipt.Durable != (wantErr == nil) || err != wantErr {
-				t.Fatal("recovery lost a path, hid an error or incorrectly authorized release")
-			}
-		}
 	}
 }

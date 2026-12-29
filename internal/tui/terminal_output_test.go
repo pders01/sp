@@ -167,7 +167,7 @@ func TestTerminalOutputExhaustedMarkerAlphabetUsesSafeLiteralSource(t *testing.T
 	}
 }
 
-func TestTerminalOutputNotebookAndSharedViews(t *testing.T) {
+func TestTerminalOutputNotebookViews(t *testing.T) {
 	const date = "2026-02-14"
 	for i, payload := range terminalAttackSamples {
 		for _, wrap := range []struct{ name, format string }{
@@ -186,28 +186,12 @@ func TestTerminalOutputNotebookAndSharedViews(t *testing.T) {
 				defer n.Close()
 				n.SetThemePref(ThemePrefDark)
 				n.seedPlaintext(map[string]string{date: source})
-				n.seedShared(date, source)
 				for _, size := range []tea.WindowSizeMsg{{Width: 100, Height: 30}, {Width: 48, Height: 15}, {Width: 17, Height: 5}, {Width: 1, Height: 1}, {}} {
 					n.Update(size)
 					assertRenderedTerminalOutput(t, n.View())
 					assertOutputBounds(t, n.View(), size)
-					n.openShared()
-					if !n.sharedActive() {
-						t.Fatal("synthetic shared document did not open")
-					}
-					assertRenderedTerminalOutput(t, n.View())
-					assertOutputBounds(t, n.View(), size)
-					if size.Width == 100 {
-						plain := ansi.Strip(n.View())
-						for _, label := range []string{"Read-only", "Not encrypted", "self-reported"} {
-							if !strings.Contains(plain, label) {
-								t.Fatalf("lost provenance %q in %q", label, plain)
-							}
-						}
-					}
-					n.closeShared()
 				}
-				if n.days.Plaintext(date) != source || n.sharedText(date) != source {
+				if n.days.Plaintext(date) != source {
 					t.Fatal("display projection changed source bytes")
 				}
 			})
@@ -215,43 +199,21 @@ func TestTerminalOutputNotebookAndSharedViews(t *testing.T) {
 	}
 }
 
-func TestTerminalOutputLockedCalendarPublicAnnotations(t *testing.T) {
+func TestTerminalOutputCalendarAnnotations(t *testing.T) {
 	const date = "2026-02-14"
 	for i, source := range terminalAttackSamples {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
 			app := testViewerAt([]string{date}, ModeCalendar, date)
-			cal, n := app.Views()
+			cal, _ := app.Views()
 			cal.SetCursor(date)
 			defer app.Close()
-			app.SetPrivacy(PrivacyHooks{
-				Inspect: func(string) (PublicPage, error) {
-					return PublicPage{Shared: source, HasPrivate: true}, nil
-				},
-				IsUnlocked: func() bool { return false },
-				Load: func(string) (PrivatePage, error) {
-					t.Fatal("locked calendar attempted a private load")
-					return PrivatePage{}, nil
-				},
-			})
+			cal.days.SetPlaintext(date, source)
 			for _, size := range []tea.WindowSizeMsg{{Width: 140, Height: 60}, {Width: 80, Height: 24}, {Width: 42, Height: 19}, {Width: 20, Height: 10}, {Width: 1, Height: 1}, {}} {
 				app.Update(size)
 				view := cal.View()
 				assertRenderedTerminalOutput(t, view)
 				assertOutputBounds(t, view, size)
-				// The same public-only cache can be opened read-only while
-				// locked; it must not trigger Load or acquire private bytes.
-				n.Update(size)
-				n.openShared()
-				if !n.sharedActive() {
-					t.Fatal("locked public shared view did not open")
-				}
-				assertRenderedTerminalOutput(t, n.View())
-				assertOutputBounds(t, n.View(), size)
-				n.closeShared()
 				if size.Width == 140 {
-					if !strings.Contains(ansi.Strip(view), "shared") {
-						t.Fatal("lost shared preview label")
-					}
 					// Annotations are independently tested before composition, so
 					// truncation or a final gate cannot hide a raw preview bypass.
 					annotation := cal.cellAnnotation(cal.cursor, date, 500)
@@ -261,7 +223,7 @@ func TestTerminalOutputLockedCalendarPublicAnnotations(t *testing.T) {
 					}
 				}
 			}
-			if cal.days.Preview(date) != source || extractPreview(cal.days.Preview(date)) != extractPreview(source) {
+			if cal.days.Plaintext(date) != source || extractPreview(cal.days.Plaintext(date)) != extractPreview(source) {
 				t.Fatal("calendar display changed public source bytes")
 			}
 		})

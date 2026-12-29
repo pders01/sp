@@ -299,7 +299,7 @@ func TestNotebook_GetCurrentPage(t *testing.T) {
 }
 
 func TestNotebookEditUsesCurrentPage(t *testing.T) {
-	for _, key := range []tea.KeyMsg{{Type: tea.KeyEnter}, privacyKey("e"), privacyKey("i")} {
+	for _, key := range []tea.KeyMsg{{Type: tea.KeyEnter}, testKey("e"), testKey("i")} {
 		nb := NewNotebook([]string{"2024-01-15", "2024-01-16", "2024-01-17"})
 		nb.SetCurrentDate("2024-01-16")
 		got := recordEditDate(nb.external)

@@ -3,7 +3,7 @@ package tui
 import "fmt"
 
 // Cancellation does not roll back publication. Wait for owned work before
-// dropping private keys or exiting, including an unstarted completion command.
+// exiting, even if the completion command has not started.
 func (a *App) closeTemplateWork() {
 	chooser := a.templateChooser
 	if chooser == nil || !chooser.applying {

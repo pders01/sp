@@ -27,7 +27,7 @@ func TestCalendarPeriodJumpsClampWithoutLosingPreferredDay(t *testing.T) {
 			defer cal.Close()
 			cal.SetCursor(tc.start)
 			for i, key := range tc.keys {
-				cal.Update(privacyKey(key))
+				cal.Update(testKey(key))
 				if got := cal.cursor.Format(time.DateOnly); got != tc.want[i] {
 					t.Fatalf("key %q: got %s, want %s", key, got, tc.want[i])
 				}
@@ -51,9 +51,9 @@ func TestCalendarDayAndWeekMovesResetPreferredDay(t *testing.T) {
 			cal := NewCalendar(nil)
 			defer cal.Close()
 			cal.SetCursor("2026-01-31")
-			cal.Update(privacyKey("L"))
+			cal.Update(testKey("L"))
 			cal.Update(rawPhysical(tc.key))
-			cal.Update(privacyKey("L"))
+			cal.Update(testKey("L"))
 			if got := cal.CursorDate(); got != tc.want {
 				t.Fatalf("period jump after %s = %s, want %s", tc.name, got, tc.want)
 			}
@@ -65,17 +65,17 @@ func TestCalendarExplicitDateAndTodayResetPreferredDay(t *testing.T) {
 	cal := NewCalendar(nil)
 	defer cal.Close()
 	cal.SetCursor("2026-01-31")
-	cal.Update(privacyKey("L"))
+	cal.Update(testKey("L"))
 	cal.SetCursor("2026-04-12")
-	cal.Update(privacyKey("L"))
+	cal.Update(testKey("L"))
 	if got := cal.CursorDate(); got != "2026-05-12" {
 		t.Fatalf("jump after SetCursor = %s", got)
 	}
 	cal.SetCursor("2026-01-31")
-	cal.Update(privacyKey("L"))
+	cal.Update(testKey("L"))
 	cal.today = time.Date(2026, time.June, 15, 0, 0, 0, 0, cal.cursor.Location())
-	cal.Update(privacyKey("t"))
-	cal.Update(privacyKey("L"))
+	cal.Update(testKey("t"))
+	cal.Update(testKey("L"))
 	if got := cal.CursorDate(); got != "2026-07-15" {
 		t.Fatalf("jump after today = %s", got)
 	}
@@ -86,7 +86,7 @@ func TestCalendarPeriodJumpsPreserveLocalMidnight(t *testing.T) {
 	cal := NewCalendar(nil)
 	defer cal.Close()
 	cal.cursor = time.Date(2026, time.January, 31, 0, 0, 0, 0, zone)
-	cal.Update(privacyKey("L"))
+	cal.Update(testKey("L"))
 	want := time.Date(2026, time.February, 28, 0, 0, 0, 0, zone)
 	if !cal.cursor.Equal(want) || cal.cursor.Location() != zone || cal.cursor.Hour() != 0 {
 		t.Fatalf("local date changed unexpectedly: %v", cal.cursor)
@@ -98,19 +98,19 @@ func TestCalendarYearArrowsFollowFourColumnGrid(t *testing.T) {
 		name, start, want string
 		keys              []tea.KeyMsg
 	}{
-		{"January down", "2026-01-15", "2026-05-15", []tea.KeyMsg{rawPhysical(tea.KeyDown), privacyKey("j")}},
-		{"February down", "2026-02-15", "2026-06-15", []tea.KeyMsg{rawPhysical(tea.KeyDown), privacyKey("j")}},
-		{"May up", "2026-05-15", "2026-01-15", []tea.KeyMsg{rawPhysical(tea.KeyUp), privacyKey("k")}},
-		{"last row down wraps year", "2026-12-15", "2027-04-15", []tea.KeyMsg{rawPhysical(tea.KeyDown), privacyKey("j")}},
-		{"first row up wraps year", "2026-01-15", "2025-09-15", []tea.KeyMsg{rawPhysical(tea.KeyUp), privacyKey("k")}},
-		{"December right", "2026-12-15", "2027-01-15", []tea.KeyMsg{rawPhysical(tea.KeyRight), privacyKey("l")}},
-		{"January left", "2026-01-15", "2025-12-15", []tea.KeyMsg{rawPhysical(tea.KeyLeft), privacyKey("h")}},
+		{"January down", "2026-01-15", "2026-05-15", []tea.KeyMsg{rawPhysical(tea.KeyDown), testKey("j")}},
+		{"February down", "2026-02-15", "2026-06-15", []tea.KeyMsg{rawPhysical(tea.KeyDown), testKey("j")}},
+		{"May up", "2026-05-15", "2026-01-15", []tea.KeyMsg{rawPhysical(tea.KeyUp), testKey("k")}},
+		{"last row down wraps year", "2026-12-15", "2027-04-15", []tea.KeyMsg{rawPhysical(tea.KeyDown), testKey("j")}},
+		{"first row up wraps year", "2026-01-15", "2025-09-15", []tea.KeyMsg{rawPhysical(tea.KeyUp), testKey("k")}},
+		{"December right", "2026-12-15", "2027-01-15", []tea.KeyMsg{rawPhysical(tea.KeyRight), testKey("l")}},
+		{"January left", "2026-01-15", "2025-12-15", []tea.KeyMsg{rawPhysical(tea.KeyLeft), testKey("h")}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, key := range tc.keys {
 				cal := NewCalendar(nil)
 				cal.SetCursor(tc.start)
-				cal.Update(privacyKey("y"))
+				cal.Update(testKey("y"))
 				cal.Update(key)
 				if cal.view != ViewYear || cal.cursor.Format(time.DateOnly) != tc.want {
 					t.Errorf("year key %q: got %s, want %s", key.String(), cal.cursor.Format(time.DateOnly), tc.want)

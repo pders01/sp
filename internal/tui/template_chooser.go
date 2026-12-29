@@ -227,13 +227,7 @@ func (a *App) finishTemplateApply(msg templateAppliedMsg) (tea.Model, tea.Cmd) {
 
 	published := msg.err == nil || msg.result.Published
 	if published {
-		if a.privacy != nil {
-			// Template output is private; never feed it into shared calendar caches.
-			a.noteChanged(msg.date, "")
-		} else {
-			a.noteChanged(msg.date, msg.result.Content)
-		}
-		// Private refreshes can reload metadata; record the published outcome last.
+		a.noteChanged(msg.date, msg.result.Content)
 		if a.appliedTemplates == nil {
 			a.appliedTemplates = make(map[string]map[string]bool)
 		}
@@ -275,10 +269,6 @@ func (a *App) finishTemplateApply(msg templateAppliedMsg) (tea.Model, tea.Cmd) {
 	if cancelRequested {
 		a.setTemplatePersistentStatus("Cancellation after commit: templates saved; insertion was not undone. Editor not opened.")
 		return a, nil
-	}
-	if a.privacy != nil {
-		editorCmd := a.startPrivateEdit(msg.date)
-		return a, editorCmd
 	}
 	if !a.external.configured() {
 		cmd := a.templateSavedStatus()

@@ -8,7 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// draftReview holds a read-only snapshot, separate from all calendar/shared
+// draftReview holds a read-only snapshot, separate from all calendar
 // caches. Controls in note text are quoted, never interpreted as terminal ANSI.
 type draftReview struct {
 	date     string

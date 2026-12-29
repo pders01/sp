@@ -21,94 +21,48 @@ func recordRetainedBuffer(mgr *scratchpad.Manager, date, path string, cause erro
 
 func newRecoverCommand(factory managerFactory) *cobra.Command {
 	var list bool
-	var plaintextDate string
+	var day string
 	cmd := &cobra.Command{
-		Use:   "recover <file> [--plaintext-date YYYY-MM-DD] | --list",
+		Use:   "recover <file> --date YYYY-MM-DD | --list",
 		Short: "List or review recovery before saving",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if list {
-				if cmd.Flags().Changed("plaintext-date") {
-					return errors.New("--list cannot be combined with --plaintext-date")
+				if cmd.Flags().Changed("date") {
+					return errors.New("--list cannot be combined with --date")
 				}
 				return cobra.NoArgs(cmd, args)
 			}
-			if cmd.Flags().Changed("plaintext-date") {
-				parsed, err := time.Parse(time.DateOnly, plaintextDate)
-				if err != nil || parsed.Format(time.DateOnly) != plaintextDate {
-					return errors.New("--plaintext-date must be YYYY-MM-DD")
-				}
+			parsed, err := time.Parse(time.DateOnly, day)
+			if err != nil || parsed.Format(time.DateOnly) != day {
+				return errors.New("--date must be YYYY-MM-DD")
 			}
 			return cobra.ExactArgs(1)(cmd, args)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			mgr, err := factory()
+			if err != nil {
+				return err
+			}
 			if list {
-				mgr, err := factory()
-				if err != nil {
-					return err
-				}
-				defer mgr.Lock()
 				refs, listErr := mgr.ListRecoveries()
 				if len(refs) == 0 && listErr == nil {
 					fmt.Fprintln(cmd.OutOrStdout(), "No recorded recovery artifacts.")
 				} else if len(refs) > 0 {
-					fmt.Fprintln(cmd.OutOrStdout(), "Encrypted candidates are unauthenticated until unlock; recorded temporary paths may be stale.")
+					fmt.Fprintln(cmd.OutOrStdout(), "Recorded temporary paths may be stale.")
 					tui.WriteRecoveryReport(cmd.OutOrStdout(), refs)
 				}
 				return listErr
 			}
-			if cmd.Flags().Changed("plaintext-date") {
-				mgr, err := factory()
-				if err != nil {
-					return err
-				}
-				defer mgr.Lock()
-				private, err := mgr.PrivacyEnabled()
-				if err != nil {
-					return err
-				}
-				if private {
-					return errors.New("plaintext buffer review is unavailable while privacy is enabled; use encrypted recovery")
-				}
-				path, err := filepath.Abs(args[0])
-				if err != nil {
-					return err
-				}
-				cfg, notices := loadUIConfiguration()
-				return runApp(mgr, cfg,
-					app.ViewerOptions{Recovery: &scratchpad.RecoveryReference{Date: plaintextDate, Path: path}, Notices: notices})
-			}
-			_, promptErr := newTerminalPrompt(cmd.InOrStdin(), cmd.ErrOrStderr())
-			if promptErr != nil {
-				return promptErr
-			}
-			mgr, promptErr := factory()
-			if promptErr != nil {
-				return promptErr
-			}
-			defer mgr.Lock()
-			cfg, notices := loadUIConfiguration()
-			printConfigurationNotices(cmd.ErrOrStderr(), notices)
-			if err := unlockPrivateInteractive(mgr, cmd.InOrStdin(), cmd.ErrOrStderr(), cfg.UI.Theme, "Unlock recovery"); err != nil {
+			path, err := filepath.Abs(args[0])
+			if err != nil {
 				return err
 			}
-			recovery, promptErr := mgr.ReadRecovery(args[0])
-			if promptErr != nil {
-				return promptErr
-			}
-			current, promptErr := mgr.GetByDate(recovery.Date)
-			if promptErr != nil {
-				return promptErr
-			}
-			policy, promptErr := app.RecoverySavePolicy(mgr)
-			if promptErr != nil {
-				return promptErr
-			}
-			caption := policy.Caption()
-			fmt.Fprintln(cmd.ErrOrStderr(), caption+". Review before saving: this replaces private Markdown, not an automatic merge. The recovery file is retained.")
-			return tui.EditRecoveredPrivateWithPolicy(recovery.Date, current.Content, recovery.Content, current.AppliedTemplates, policy.Saver(mgr), mgr.SealRecovery, privateLoader(mgr), caption, cfg.UI.Theme)
+			cfg, notices := loadUIConfiguration()
+			return runApp(mgr, cfg,
+				app.ViewerOptions{Recovery: &scratchpad.RecoveryReference{Date: day, Path: path}, Notices: notices})
 		},
 	}
-	cmd.Flags().BoolVar(&list, "list", false, "List recovery paths without unlocking or reading note text")
-	cmd.Flags().StringVar(&plaintextDate, "plaintext-date", "", "Review a legacy plaintext buffer for this date (privacy must be disabled)")
+	cmd.Flags().BoolVar(&list, "list", false, "List recovery paths without reading note text")
+	cmd.Flags().StringVar(&day, "date", "", "Review an editor buffer for this date")
 	return cmd
 }

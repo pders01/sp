@@ -45,9 +45,6 @@ type Calendar struct {
 	external           *externalEdits
 	templatesAvailable bool
 	dateJumpAvailable  bool
-	privacyEnabled     bool
-	privacyState       func() string
-	canRelock          bool
 	keyHelp            *keyHelp
 	review             *externalDraftReview
 }
@@ -152,9 +149,6 @@ func (c *Calendar) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			context = "year"
 		}
 		details := c.focusLine()
-		if c.privacyEnabled {
-			details += "\nCalendar previews show shared text only; private notes stay hidden even while unlocked."
-		}
 		c.keyHelp = newKeyHelp("Calendar · "+context, c.keyBindings(), details+"\n"+diagnosticDetails(c.theme.StatusText(), c.diagnostics), c.width, c.height)
 		return c, nil
 	}
@@ -281,7 +275,6 @@ func (c *Calendar) View() (view string) {
 		title = fmt.Sprintf("Calendar · %d", c.cursor.Year())
 		minWidth, minBodyHeight = yearColumns*14, 12/yearColumns*4
 	}
-	title += privacyBadge(c.privacyEnabled, c.privacyState)
 	header := viewHeader(withIcon(c.icons.Calendar, title), c.theme.StatusText(), palette, c.width)
 	footer := screenFooter([]helpEntry{
 		{keys: "enter", label: "open", visible: true},
@@ -362,14 +355,11 @@ func (c *Calendar) focusLine() string {
 	weekday := c.cursor.Format("Mon")
 	focus := fmt.Sprintf("Focus: %s (%s)", date, weekday)
 	day := c.days.Day(date)
-	if problem := day.PreviewError(); problem != "" {
+	if problem := day.LoadError; problem != "" {
 		return focus + " — entry unavailable: " + safeMarkdownDisplay(problem)
 	}
-	if preview := extractPreview(c.days.Preview(date)); preview != "" {
+	if preview := extractPreview(day.Text); preview != "" {
 		return focus + " — " + safeMarkdownDisplay(preview)
-	}
-	if c.privacyEnabled && day.HasPrivate {
-		return focus + " — private note hidden"
 	}
 	return focus
 }
@@ -417,34 +407,18 @@ func (c *Calendar) renderDocumentPreview(width, height int) string {
 	title := fmt.Sprintf("Preview · %s · %s", date, c.cursor.Format("Monday"))
 	p := c.theme.Palette()
 	contentWidth := max(width-4, 0)
-	// Only the cached public projection belongs here. Rendering must not call a
-	// loader or decrypt private notes, even when the notebook is unlocked.
 	day := c.days.Day(date)
-	content := c.days.Preview(date)
+	content := day.Text
 	switch {
-	case day.PreviewError() != "":
-		content = "  " + p.MutedText.Render(truncate("Entry unavailable: "+oneLine(safeMarkdownDisplay(day.PreviewError())), contentWidth))
+	case day.LoadError != "":
+		content = "  " + p.MutedText.Render(truncate("Entry unavailable: "+oneLine(safeMarkdownDisplay(day.LoadError)), contentWidth))
 	case strings.TrimSpace(content) == "":
 		message := "No entry for this day."
-		switch {
-		case c.privacyEnabled && day.HasPrivate:
-			message = "Private note hidden."
-		case c.days.NeedsPlaintext(date):
-			message = "Personal note available. Open to read."
-		case day.HasPrivate:
+		if day.Exists {
 			message = "Entry is empty."
-		case day.Exists:
-			message = "Shared-only entry; no shared content."
 		}
 		content = "  " + p.MutedText.Render(truncate(message, contentWidth))
 	default:
-		if c.privacyEnabled {
-			title += " · shared"
-			if ansi.StringWidth(title) > contentWidth {
-				// The projection label matters more than an optional weekday.
-				title = fmt.Sprintf("Preview · %s · shared", date)
-			}
-		}
 		content = renderDocument(content, c.theme.Style(), width)
 	}
 
@@ -571,22 +545,16 @@ func (c *Calendar) renderDayCell(day time.Time, month time.Month, w, h int) stri
 
 func (c *Calendar) cellAnnotation(day time.Time, dateStr string, w int) string {
 	entry := c.days.Day(dateStr)
-	if entry.PreviewError() != "" {
+	if entry.LoadError != "" {
 		return c.theme.Palette().MutedText.Render(truncate("unavailable", w))
 	}
-	if preview := extractPreview(c.days.Preview(dateStr)); preview != "" {
-		// Preview text is raw shared/note content, not trusted ANSI. Escape it
+	if preview := extractPreview(entry.Text); preview != "" {
+		// Preview text is raw page content, not trusted ANSI. Escape it
 		// before ANSI-aware truncation and application-owned styling.
 		return c.theme.Palette().MutedText.Render(truncate(oneLine(safeMarkdownDisplay(preview)), w))
 	}
 	if entry.Exists {
 		label := "• entry"
-		if c.privacyEnabled {
-			label = "• shared"
-			if entry.HasPrivate {
-				label = "• private"
-			}
-		}
 		return c.theme.Palette().MutedText.Render(truncate(label, w))
 	}
 	if day.Equal(c.today) {

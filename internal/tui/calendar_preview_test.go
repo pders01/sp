@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -154,85 +153,7 @@ func TestCalendarPreviewUXMinimumGuidanceAndClipping(t *testing.T) {
 	if !strings.Contains(view, "… · Enter: full note") || strings.Contains(view, "UNSEEN_TAIL") {
 		t.Fatal("clipped excerpt did not distinguish itself from the full note")
 	}
-	if !strings.HasSuffix(cal.days.Preview("2020-08-31"), "UNSEEN_TAIL") {
+	if !strings.HasSuffix(cal.days.Plaintext("2020-08-31"), "UNSEEN_TAIL") {
 		t.Fatal("clipping mutated the stored document")
-	}
-}
-
-func TestCalendarPreviewUXPrivacyPublicProjectionOnly(t *testing.T) {
-	const date = "2020-08-31"
-	for _, scenario := range []struct {
-		name    string
-		shared  string
-		private bool
-		want    string
-	}{
-		{"hidden", "", true, "Private note hidden"},
-		{"shared", "Public title\nPUBLIC SECOND LINE", false, "PUBLIC SECOND LINE"},
-		{"mixed", "Public title\nPUBLIC SECOND LINE", true, "PUBLIC SECOND LINE"},
-		{"empty-shared", "", false, "Shared-only entry; no shared content."},
-	} {
-		t.Run(scenario.name, func(t *testing.T) {
-			app := testViewer([]string{date}, ModeCalendar)
-			cal := app.cal
-			cal.SetCursor(date)
-			defer app.Close()
-			loads := 0
-			cal.external.loader = func(string) (string, error) {
-				t.Fatal("calendar preview called the editor loader")
-				return "", nil
-			}
-			app.SetPrivacy(PrivacyHooks{
-				Inspect: func(string) (PublicPage, error) {
-					return PublicPage{Exists: true, Shared: scenario.shared, HasPrivate: scenario.private}, nil
-				},
-				IsUnlocked: func() bool { return true },
-				Load: func(string) (PrivatePage, error) {
-					loads++
-					return PrivatePage{Private: "PRIVATE_CANARY", Shared: scenario.shared}, nil
-				},
-			})
-			// SetPrivacy deliberately clears the editor loader; rendering must
-			// also remain read-only if a caller subsequently wires one.
-			cal.external.loader = func(string) (string, error) {
-				t.Fatal("preview requested document loading")
-				return "", nil
-			}
-			cal.templatesAvailable, cal.dateJumpAvailable = true, true
-			for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 24}, {Width: 120, Height: 30}, {Width: 42, Height: 26}} {
-				app.Update(size)
-				view := ansi.Strip(app.View())
-				assertFrameFits(t, view, size)
-				readable := strings.Join(strings.Fields(view), " ")
-				if loads != 0 || strings.Contains(view, "PRIVATE_CANARY") || !strings.Contains(readable, scenario.want) {
-					t.Fatalf("calendar failed public-only preview: loads=%d\n%s", loads, view)
-				}
-				if !strings.Contains(view, "Preview ·") || !strings.Contains(view, "enter: open") {
-					t.Fatal("privacy controls crowded out the preview")
-				}
-				if scenario.shared != "" && !strings.Contains(view, "· shared") {
-					t.Fatal("shared preview was not labeled")
-				}
-			}
-			if cal.days.Preview(date) != scenario.shared {
-				t.Fatal("rendering changed the public projection")
-			}
-		})
-	}
-}
-
-func TestCalendarPreviewUXEmptyAndUnavailable(t *testing.T) {
-	cal := NewCalendar(nil)
-	defer cal.Close()
-	cal.SetCursor("2020-08-31")
-	cal.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	if !strings.Contains(cal.View(), "No entry for this day.") {
-		t.Fatal("empty date has no useful preview state")
-	}
-	cal.days.SetPlaintext("2020-08-31", "STALE_PUBLIC_CONTENT")
-	cal.days.Inspect("2020-08-31", PublicPage{}, errors.New("synthetic load failure"))
-	view := ansi.Strip(cal.View())
-	if !strings.Contains(view, "Entry unavailable") || strings.Contains(view, "STALE_PUBLIC_CONTENT") {
-		t.Fatal("unavailable entry rendered stale content")
 	}
 }

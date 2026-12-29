@@ -19,28 +19,16 @@ func TestHelpIsCompactAndDoesNotOpenStore(t *testing.T) {
 		{
 			name: "root", args: []string{"--help"}, max: 850,
 			want: []string{"Usage:", "Examples:", "Edit today", "Enter/e: edit", "e: edit directly",
-				"Shared notes:", "append", "shared", "Privacy:", "privacy", "Utilities:", "completion", "help",
-				"--calendar", "--notebook", "--version", "without unlocking"},
-		},
-		{
-			name: "edit", args: []string{"edit", "--help"}, max: 700,
-			want: []string{"sp edit [YYYY-MM-DD]", "--editor", "vim", "experimental", "1 MiB", "editor.private"},
-		},
-		{
-			name: "privacy", args: []string{"privacy", "--help"}, max: 550,
-			want: []string{"sp privacy [command]", "disable", "enable", "recover", "status", "without unlocking"},
+				"append", "read", "recover", "migrate", "completion", "help",
+				"--calendar", "--notebook", "--version", "daily page"},
 		},
 		{
 			name: "append", args: []string{"append", "--help"}, max: 700,
-			want: []string{"without unlocking", "sp append <date>", "--section", "--source", "not authenticated", "-- '- bullet'"},
+			want: []string{"daily page", "sp append <date>", "--section", "--source", "not authenticated", "-- '- bullet'"},
 		},
 		{
 			name: "shared", args: []string{"shared", "--help"}, max: 350,
-			want: []string{"without unlocking", "sp shared <date>"},
-		},
-		{
-			name: "disable", args: []string{"privacy", "disable", "--help"}, max: 350,
-			want: []string{"Decrypt daily notes", "resume reversal", "sp privacy disable"},
+			want: []string{"daily page", "sp read <date>"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -73,7 +61,7 @@ func TestHelpIsCompactAndDoesNotOpenStore(t *testing.T) {
 			}
 			if tc.name == "root" {
 				last := -1
-				for _, heading := range []string{"Examples:", "Shared notes:", "Privacy:", "Utilities:", "Flags:"} {
+				for _, heading := range []string{"Examples:", "Available Commands:", "Flags:"} {
 					next := strings.Index(help, heading)
 					if next <= last {
 						t.Fatalf("help sections out of order: %q", heading)

@@ -27,12 +27,10 @@ type externalEdits struct {
 
 type EditorProvider func() (*editor.Editor, error)
 
-// SetEditorProvider installs lazy external editing only for a plaintext viewer.
+// SetEditorProvider installs lazy external editing for the viewer.
 func (a *App) SetEditorProvider(resolve EditorProvider, save Saver, load func(string) (string, error)) {
-	if !a.days.Protected() {
-		a.external.editor, a.external.editorProvider = nil, resolve
-		a.external.save, a.external.loader = save, load
-	}
+	a.external.editor, a.external.editorProvider = nil, resolve
+	a.external.save, a.external.loader = save, load
 }
 
 func (e *externalEdits) configured() bool {
@@ -53,8 +51,7 @@ func (e *externalEdits) resolveEditor() error {
 	return nil
 }
 
-// Always load the current personal revision. Neither a cached preview nor the
-// shared fallback can serve as an editable baseline.
+// Always edit the latest page, not a cached preview.
 func (e *externalEdits) start(date string, theme *themeWatcher, width, height int) (*externalDraftReview, tea.Cmd) {
 	if !e.configured() {
 		theme.SetStatus("Editor unavailable; browsing remains available.", 0)

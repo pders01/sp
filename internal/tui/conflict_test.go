@@ -88,7 +88,7 @@ func TestCalendarConflictRetainsBuffer(t *testing.T) {
 	if err != nil || string(data) != "edited" {
 		t.Errorf("recovery buffer = %q, %v", data, err)
 	}
-	if cal.days.Preview(date) != "original" {
+	if cal.days.Plaintext(date) != "original" {
 		t.Error("conflict updated the saved-content cache")
 	}
 	if cmd != nil || !strings.Contains(cal.theme.StatusText(), path) {

@@ -43,8 +43,8 @@ func (n *Notebook) emptyView() string {
 		{keys: "Esc", label: back, visible: true},
 		{keys: "?/F1", label: "help", visible: true},
 	}, palette, n.width)
-	title := "Notebook · " + n.today + privacyBadge(n.privacyEnabled, n.privacyState)
-	body := "Start today's note\n\nNo personal note yet. Press Enter or e to begin."
+	title := "Notebook · " + n.today
+	body := "Start today's note\n\nNo page yet. Press Enter or e to begin."
 	minHeight := viewHeight(viewHeader(title, n.theme.StatusText(), palette, n.width)) + viewHeight(footer) + viewHeight(body)
 	if n.width < 24 || n.height < minHeight {
 		return smallTerminal("Notebook · "+n.today, n.width, n.height, 24, minHeight, "Enter/e: create · F1: help · q: quit")

@@ -14,8 +14,7 @@ import (
 )
 
 // configureTemplates defers validation until the user asks for templates.
-// Both rendering and publication must match the policy at viewer startup.
-func configureTemplates(view *tui.App, mgr *scratchpad.Manager, cfg *config.Config, private bool) {
+func configureTemplates(view *tui.App, mgr *scratchpad.Manager, cfg *config.Config) {
 	view.SetTemplateResolver(func() error {
 		definitions, err := templateDefinitions(cfg)
 		if err != nil {
@@ -25,7 +24,7 @@ func configureTemplates(view *tui.App, mgr *scratchpad.Manager, cfg *config.Conf
 		for _, definition := range definitions {
 			options = append(options, tui.DayTemplate{ID: definition.ID, Name: definition.Name})
 		}
-		view.SetTemplates(options, TemplateApplier(mgr, definitions, private))
+		view.SetTemplates(options, TemplateApplier(mgr, definitions))
 		return nil
 	})
 }
@@ -49,24 +48,14 @@ func templateDefinitions(cfg *config.Config) ([]templates.Definition, error) {
 	return templates.Normalize(definitions)
 }
 
-// TemplateApplier checks the reviewed policy before rendering and under the store lock.
-func TemplateApplier(mgr *scratchpad.Manager, definitions []templates.Definition, wantPrivate bool) tui.TemplateApplier {
+func TemplateApplier(mgr *scratchpad.Manager, definitions []templates.Definition) tui.TemplateApplier {
 	byID := make(map[string]templates.Definition, len(definitions))
 	for _, definition := range definitions {
 		byID[definition.ID] = definition
 	}
 	return func(ctx context.Context, date string, selections []tui.TemplateSelection) (tui.TemplateApplyResult, error) {
-		private, err := mgr.PrivacyEnabled()
-		if err != nil {
+		if _, err := mgr.GetByDate(date); err != nil {
 			return tui.TemplateApplyResult{}, err
-		}
-		if private != wantPrivate {
-			return tui.TemplateApplyResult{}, scratchpad.ErrPrivacyPolicyChanged
-		}
-		if private && !mgr.IsUnlocked() {
-			// Check before rendering: command templates must not run while
-			// private notes are locked, even if command execution is trusted.
-			return tui.TemplateApplyResult{}, scratchpad.ErrLocked
 		}
 		sections := make([]templates.Section, 0, len(selections))
 		for _, selection := range selections {
@@ -84,7 +73,7 @@ func TemplateApplier(mgr *scratchpad.Manager, definitions []templates.Definition
 		if contextErr := ctx.Err(); contextErr != nil {
 			return tui.TemplateApplyResult{}, contextErr
 		}
-		sp, err := mgr.ApplyTemplateSectionsWithPrivacyPolicy(date, sections, wantPrivate)
+		sp, err := mgr.ApplyTemplateSections(date, sections)
 		if err != nil && (!errors.Is(err, scratchpad.ErrDurabilityUnconfirmed) || sp == nil) {
 			return tui.TemplateApplyResult{}, err
 		}

@@ -235,7 +235,7 @@ func TestPrepareValidationAndGrants(t *testing.T) {
 
 func TestResultBoundsAndSanitization(t *testing.T) {
 	for _, content := range []string{"", " \r\n\t", "é\r\n  exact\n", strings.Repeat("x", maxRead)} {
-		s := &spyStore{read: &scratchpad.SharedPage{Exists: true, Content: content, HasPrivate: true, Legacy: true}}
+		s := &spyStore{read: &scratchpad.SharedPage{Exists: true, Content: content}}
 		r := execute(s, toolCall{date: testDate})
 		if r.IsError {
 			t.Fatal("valid read rejected")

@@ -21,7 +21,7 @@ func TestCLIErrorsAreReportedOnceWithoutUsageDumps(t *testing.T) {
 		{"required", "required flag"},
 		{"views", "choose one view"},
 		{"runtime", "save failed; buffer path: synthetic-recovery.md"},
-		{"cancel", "privacy enable cancelled"},
+		{"cancel", "migration cancelled"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			stdout, stderr, code := runCLIErrorProcess(t, tc.mode)
@@ -75,7 +75,7 @@ func TestCLIErrorHelperProcess(_ *testing.T) {
 		case "runtime":
 			return errors.New("save failed; buffer path: synthetic-recovery.md")
 		case "cancel":
-			return errors.New("privacy enable cancelled: confirmation did not match")
+			return errors.New("migration cancelled: confirmation did not match")
 		default:
 			return errors.New("unexpected command execution")
 		}

@@ -113,7 +113,7 @@ func TestCalendarMonthEnterSelectsDay(t *testing.T) {
 }
 
 func TestCalendarMonthEditUsesCursorWithoutDrilling(t *testing.T) {
-	for _, key := range []tea.KeyMsg{privacyKey("e"), privacyKey("i")} {
+	for _, key := range []tea.KeyMsg{testKey("e"), testKey("i")} {
 		c := NewCalendar(nil)
 		c.SetCursor("2001-02-03")
 		got := recordEditDate(c.external)
@@ -224,13 +224,13 @@ func TestCalendarDerivesPreviewsFromDays(t *testing.T) {
 		"2024-03-11": "Inline thought",
 	})
 
-	if got := extractPreview(cal.days.Preview("2024-03-10")); got != "Daily standup" {
+	if got := extractPreview(cal.days.Plaintext("2024-03-10")); got != "Daily standup" {
 		t.Errorf("preview for 2024-03-10 = %q, want %q", got, "Daily standup")
 	}
-	if got := extractPreview(cal.days.Preview("2024-03-11")); got != "Inline thought" {
+	if got := extractPreview(cal.days.Plaintext("2024-03-11")); got != "Inline thought" {
 		t.Errorf("preview for 2024-03-11 = %q, want %q", got, "Inline thought")
 	}
-	if got := cal.days.Preview("2024-03-10"); got != "# Daily standup\nNotes..." {
+	if got := cal.days.Plaintext("2024-03-10"); got != "# Daily standup\nNotes..." {
 		t.Errorf("stored content = %q", got)
 	}
 	// A plaintext publication implies a saved day.

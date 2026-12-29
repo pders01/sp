@@ -14,8 +14,8 @@ import (
 func TestFormsDesignDatePolicyAndLiteralInput(t *testing.T) {
 	for _, palette := range []Palette{darkPalette(), lightPalette()} {
 		p := newDateJumpPrompt("2026-10-31", 80, 24)
-		p.update(privatePasteMsg("2024-02-29"))
-		p.update(privatePasteMsg("\n"))
+		p.update(testPasteMsg("2024-02-29"))
+		p.update(testPasteMsg("\n"))
 		view := ansi.Strip(p.view(palette))
 		for _, want := range []string{"Jump to date", "2026-10-31", "  Date · YYYY-MM-DD", "2024-02-29", "Input rejected", "ASCII", "Selection only; no note is saved.", "Enter: select date", "F1: help"} {
 			if !strings.Contains(view, want) {
@@ -27,10 +27,10 @@ func TestFormsDesignDatePolicyAndLiteralInput(t *testing.T) {
 		}
 		p.update(tea.KeyMsg{Type: tea.KeyF1})
 		p.update(tea.KeyMsg{Type: tea.KeyCtrlU})
-		p.update(privatePasteMsg("2099-01-01"))
+		p.update(testPasteMsg("2099-01-01"))
 		p.update(tea.KeyMsg{Type: tea.KeyEnter})
 		p.update(tea.KeyMsg{Type: tea.KeyEsc})
-		if p.keyHelp != nil || p.input.Value() != "2024-02-29" || !p.rejected {
+		if p.keyHelp != nil || p.input.text != "2024-02-29" || !p.rejected {
 			t.Fatal("help changed the date or rejected-input guard")
 		}
 		for _, size := range layoutSizes {
@@ -38,12 +38,12 @@ func TestFormsDesignDatePolicyAndLiteralInput(t *testing.T) {
 			assertFrameFits(t, p.view(palette), size)
 		}
 		p.update(tea.KeyMsg{Type: tea.KeyCtrlU})
-		p.update(privatePasteMsg("2024-02-29"))
-		if date, dismissed := p.update(privacyKey("enter")); date != "" || dismissed {
+		p.update(testPasteMsg("2024-02-29"))
+		if date, dismissed := p.update(testKey("enter")); date != "" || dismissed {
 			t.Fatal("literal Enter text submitted the date")
 		}
 		p.update(tea.KeyMsg{Type: tea.KeyCtrlU})
-		p.update(privatePasteMsg("2024-02-29"))
+		p.update(testPasteMsg("2024-02-29"))
 		if date, dismissed := p.update(tea.KeyMsg{Type: tea.KeyEnter}); date != "2024-02-29" || !dismissed {
 			t.Fatal("physical Enter did not select the exact date")
 		}
@@ -70,7 +70,7 @@ func TestFormsDesignTemplatePolicyAndOutcomeAtStandardSize(t *testing.T) {
 		if !strings.Contains(app.View(), "Nothing selected") || app.templateChooser.applying {
 			t.Fatal("empty selection did not stay in the form with feedback")
 		}
-		app.Update(privacyKey(" "))
+		app.Update(testKey(" "))
 		app.Update(templateWorkflowStart(t, app)())
 		view = strings.Join(strings.Fields(ansi.Strip(app.View())), " ")
 		for _, want := range []string{"Saved; durability unconfirmed", "Check storage before retrying", "Enter appends another copy", "[✓] [applied] [append again] Section one", "F1: full details"} {

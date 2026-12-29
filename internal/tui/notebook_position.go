@@ -2,7 +2,7 @@ package tui
 
 // Capture the date actually rendered: the selection may already have moved or
 // changed index after insertion. Never replace a remembered offset with the
-// clamp from a transient locked placeholder or a failed private load.
+// clamp from a failed load.
 func (n *Notebook) captureReadingPosition() {
 	if n.viewportDate != "" && n.viewportReady {
 		n.positions[n.viewportDate] = n.viewport.YOffset

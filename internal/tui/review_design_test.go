@@ -24,12 +24,12 @@ func TestReviewDesignComparisonAndExplicitAuthorization(t *testing.T) {
 		if r.choice(tea.KeyMsg{Type: tea.KeyEnter}) != 0 {
 			t.Fatal("Enter authorized a default replacement")
 		}
-		for _, key := range []tea.KeyMsg{privacyKey("enter"), privacyKey("dr"), {Type: tea.KeyRunes, Runes: []rune{'d'}, Alt: true}} {
+		for _, key := range []tea.KeyMsg{testKey("enter"), testKey("dr"), {Type: tea.KeyRunes, Runes: []rune{'d'}, Alt: true}} {
 			if r.choice(key) != 0 || r.selected != 0 {
 				t.Fatal("literal/batched/Alt text selected or authorized an action")
 			}
 		}
-		if r.choice(privacyKey("d")) != 0 || r.selected != 'd' {
+		if r.choice(testKey("d")) != 0 || r.selected != 'd' {
 			t.Fatal("draft selection itself authorized replacement")
 		}
 		if !strings.Contains(ansi.Strip(r.viewer.view(palette)), "Enter: use draft") {
@@ -38,7 +38,7 @@ func TestReviewDesignComparisonAndExplicitAuthorization(t *testing.T) {
 		if r.choice(tea.KeyMsg{Type: tea.KeyEnter}) != 'd' {
 			t.Fatal("physical Enter did not authorize the selected draft action")
 		}
-		if r.choice(privacyKey("r")) != 0 || r.choice(tea.KeyMsg{Type: tea.KeyEnter}) != 'r' {
+		if r.choice(testKey("r")) != 0 || r.choice(tea.KeyMsg{Type: tea.KeyEnter}) != 'r' {
 			t.Fatal("reload no longer requires separate selection and Enter")
 		}
 		for _, closeKey := range []tea.KeyType{tea.KeyF2, tea.KeyEsc} {
@@ -63,7 +63,7 @@ func TestReviewDesignQuotedBytesAndSelectedActionSurviveScrolling(t *testing.T) 
 			}
 		}
 	}
-	r.choice(privacyKey("d"))
+	r.choice(testKey("d"))
 	for _, size := range layoutSizes {
 		r.viewer.resize(size.Width, size.Height)
 		assertFrameFits(t, r.viewer.view(darkPalette()), size)
@@ -92,7 +92,7 @@ func TestReviewDesignQuotedBytesAndSelectedActionSurviveScrolling(t *testing.T) 
 
 func TestReviewDesignFailureRemainsQuotedAndScrollable(t *testing.T) {
 	r := newDraftReview("2026-10-31", "saved", "draft", 80, 24)
-	r.choice(privacyKey("r"))
+	r.choice(testKey("r"))
 	message := strings.Repeat("synthetic recovery error ", 60) + "\x1b[31mEND_OF_ERROR"
 	r.failure(message)
 	if !strings.Contains(r.viewer.content, strconv.Quote(message)) || strings.Contains(r.viewer.content, "\x1b") {

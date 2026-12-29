@@ -37,10 +37,10 @@ func TestResponsiveCalendarBoundsAndSmallScreenGuidance(t *testing.T) {
 			defer cal.Close()
 			cal.SetCursor("2026-08-31") // Six-week month exercises the maximum grid.
 			cal.seedPlaintext(map[string]string{"2026-08-31": strings.Repeat("笔记🙂", 100)})
-			cal.privacyEnabled, cal.templatesAvailable = true, true
+			cal.templatesAvailable = true
 			cal.theme.SetStatus(strings.Repeat("very-long-status-", 30)+"\nnext line", 0)
 			if year {
-				cal.Update(privacyKey("y"))
+				cal.Update(testKey("y"))
 			}
 			for _, size := range layoutSizes {
 				cal.Update(size)
@@ -75,7 +75,7 @@ func TestResponsiveNotebookBoundsAndStableFocus(t *testing.T) {
 	}
 	app := workflowApp(t, ModeCalendar, contents)
 	app.nb.SetCurrentDate("2026-02-14")
-	app.nb.templatesAvailable, app.nb.privacyEnabled = true, true
+	app.nb.templatesAvailable = true
 	app.nb.theme.SetStatus(strings.Repeat("recover-this-path-", 30), 0)
 	for _, size := range layoutSizes {
 		app.Update(size)
@@ -92,7 +92,7 @@ func TestResponsiveNotebookBoundsAndStableFocus(t *testing.T) {
 		}
 	}
 	app.nb.Update(rawPhysical(tea.KeyF1))
-	for _, want := range []string{"unlock private", "choose template", "q/Ctrl+C"} {
+	for _, want := range []string{"choose template", "q/Ctrl+C"} {
 		if !strings.Contains(app.nb.keyHelp.content, want) {
 			t.Fatalf("secondary action missing from help: %s", want)
 		}
@@ -140,45 +140,6 @@ func TestResponsiveNotebookKeepsLongCodeLinesReadable(t *testing.T) {
 	}
 }
 
-func TestResponsivePrivateEditorRetainsExactDraft(t *testing.T) {
-	const original = "original\r\n"
-	draft := "PRIVATE_笔记🙂\t " + strings.Repeat("line\r\n", 140) + "trailing  \r\n\r\n"
-	e := newPrivateEditor("2026-10-31", original, nil, nil)
-	e.input.SetValue(draft)
-	e.setNotice(writerMessage, strings.Repeat("recovery/path/", 30))
-	for _, size := range layoutSizes {
-		e.Update(size)
-		assertFrameFits(t, e.View(), size)
-		if e.input.Value() != draft || e.baseline.Text != original || e.done {
-			t.Fatal("layout changed or discarded private text")
-		}
-	}
-	e.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	for _, want := range []string{"Ctrl+S: save/return", "Esc: cancel", "F1: help"} {
-		if !strings.Contains(ansi.Strip(e.View()), want) {
-			t.Fatalf("private control missing: %q", want)
-		}
-	}
-}
-
-func TestResponsiveUnlockMasksAndPreservesSecret(t *testing.T) {
-	const secret = "SYNTHETIC secret ? 笔记"
-	app := newTestApp(ModeNotebook)
-	defer app.Close()
-	app.SetPrivacy(PrivacyHooks{})
-	app.Update(privacyKey("u"))
-	app.Update(privacyKey(secret))
-	app.privacy.promptErr = strings.Repeat("synthetic unlock error ", 30)
-	for _, size := range layoutSizes {
-		app.Update(size)
-		view := app.View()
-		assertFrameFits(t, view, size)
-		if strings.Contains(view, "SYNTHETIC") || app.privacy.prompt.Value() != secret {
-			t.Fatal("resize exposed or changed the passphrase")
-		}
-	}
-}
-
 func TestResponsiveTemplateChooserPreservesSelection(t *testing.T) {
 	app := newTestApp(ModeCalendar)
 	defer app.Close()
@@ -187,8 +148,8 @@ func TestResponsiveTemplateChooserPreservesSelection(t *testing.T) {
 			t.Fatal("layout must not apply templates")
 			return TemplateApplyResult{}, nil
 		})
-	app.Update(privacyKey("a"))
-	app.Update(privacyKey(" "))
+	app.Update(testKey("a"))
+	app.Update(testKey(" "))
 	for _, size := range layoutSizes {
 		app.Update(size)
 		assertFrameFits(t, app.View(), size)

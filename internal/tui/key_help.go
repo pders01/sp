@@ -10,7 +10,7 @@ import (
 )
 
 // keyHelp is a read-only, scrollable reference. It never forwards keys to an
-// editor, unlock operation, or template action underneath it.
+// editor or template action underneath it.
 type keyHelp struct {
 	title, content string
 	viewport       viewport.Model
@@ -112,8 +112,6 @@ func (c *Calendar) keyBindings() []helpEntry {
 		{keys: "Enter", label: "open selected month", visible: year},
 		{keys: "e/i", label: c.editLabel() + " selected day directly", visible: !year},
 		{keys: "Session", visible: true},
-		{keys: "u", label: "unlock private notes", visible: c.privacyEnabled && !privacyIsUnlocked(c.privacyState)},
-		{keys: "Ctrl+L", label: "lock private notes", visible: c.canRelock},
 		{keys: "a", label: "choose template sections", visible: !year && c.templatesAvailable},
 		{keys: "m/y", label: "month/year view", visible: true},
 		{keys: "t/T", label: "return to today", visible: true},
@@ -127,9 +125,6 @@ func (c *Calendar) keyBindings() []helpEntry {
 }
 
 func (n *Notebook) keyBindings() []helpEntry {
-	if n.sharedActive() {
-		return n.sharedKeyBindings()
-	}
 	back := "quit (no parent view)"
 	if n.canPop {
 		back = "return to calendar"
@@ -141,13 +136,10 @@ func (n *Notebook) keyBindings() []helpEntry {
 		{keys: "PgUp/b PgDn/f", label: "scroll a full page", visible: len(n.pages) > 0},
 		{keys: "Ctrl+U/D", label: "scroll half a page", visible: len(n.pages) > 0},
 		{keys: "g/G", label: "top/bottom of note", visible: len(n.pages) > 0},
-		{keys: "c", label: "open shared updates (read-only; not encrypted)", visible: n.inspectShared != nil || n.hasShared()},
 		{keys: "Write", visible: true},
 		{keys: "Enter/e/i", label: n.editLabel() + " current page", visible: len(n.pages) > 0},
 		{keys: "Enter/e/i", label: "create today's note (" + n.today + ")", visible: len(n.pages) == 0},
 		{keys: "Session", visible: true},
-		{keys: "u", label: "unlock private notes", visible: n.privacyEnabled && !privacyIsUnlocked(n.privacyState)},
-		{keys: "Ctrl+L", label: "lock private notes", visible: n.canRelock},
 		{keys: "a", label: "choose template sections", visible: n.templatesAvailable && len(n.pages) > 0},
 		{keys: "t/T", label: "return to today", visible: n.dateJumpAvailable},
 		{keys: "d", label: "jump to a YYYY-MM-DD date (open day)", visible: n.dateJumpAvailable},
@@ -155,46 +147,5 @@ func (n *Notebook) keyBindings() []helpEntry {
 		{keys: "Ctrl+T", label: "cycle theme", visible: true},
 		{keys: "?/F1", label: "toggle key help", visible: true},
 		{keys: "q/Ctrl+C", label: "quit", visible: true},
-	}
-}
-
-func privateEditorBindings(canRelock ...bool) []helpEntry {
-	return []helpEntry{
-		{keys: "Write", visible: true},
-		{keys: "Ctrl+S", label: "save and return", visible: true},
-		{keys: "Ctrl+Z/Ctrl+Y", label: "undo/redo", visible: true},
-		{keys: "PgUp/PgDn", label: "move one editor page", visible: true},
-		{keys: "Ctrl+←/→", label: "previous/next word", visible: true},
-		{keys: "Ctrl+Home/End", label: "start/end of draft", visible: true},
-		{keys: "Ctrl+F/F3", label: "find in draft / next match", visible: true},
-		{keys: "Ctrl+L", label: "keep an encrypted draft and lock notes", visible: len(canRelock) > 0 && canRelock[0]},
-		{keys: "F2", label: "after conflict: compare saved text/draft, reload or explicitly select replacement", visible: true},
-		{keys: "Esc/Ctrl+C", label: "cancel; changed text requires confirmation and encrypted recovery", visible: true},
-		{keys: "Move and correct", visible: true},
-		{keys: "←/→ ↑/↓", label: "move cursor", visible: true},
-		{keys: "Home/Ctrl+A", label: "start of line", visible: true},
-		{keys: "End/Ctrl+E", label: "end of line", visible: true},
-		{keys: "Backspace/Ctrl+H", label: "delete previous character", visible: true},
-		{keys: "Delete/Ctrl+D", label: "delete next character", visible: true},
-		{keys: "Ctrl+K/U", label: "delete after/before cursor on this line", visible: true},
-		{keys: "Tab/Enter", label: "insert tab/newline", visible: true},
-		{keys: "Ctrl+T", label: "change appearance for this session", visible: true},
-		{keys: "F1", label: "toggle key help; ? remains literal text", visible: true},
-	}
-}
-
-func unlockBindings() []helpEntry {
-	return []helpEntry{
-		{keys: "Enter", label: "unlock and continue", visible: true},
-		{keys: "Esc/Ctrl+C", label: "cancel unlock", visible: true},
-		{keys: "←/Ctrl+B →/Ctrl+F", label: "move within passphrase", visible: true},
-		{keys: "Alt+←/→", label: "start/end of passphrase", visible: true},
-		{keys: "Home/Ctrl+A", label: "start of passphrase", visible: true},
-		{keys: "End/Ctrl+E", label: "end of passphrase", visible: true},
-		{keys: "Backspace/Ctrl+H", label: "delete previous character", visible: true},
-		{keys: "Delete/Ctrl+D", label: "delete next character", visible: true},
-		{keys: "Ctrl+U/W", label: "delete before cursor", visible: true},
-		{keys: "Ctrl+K", label: "delete after cursor", visible: true},
-		{keys: "F1", label: "toggle key help; ? remains part of the passphrase", visible: true},
 	}
 }

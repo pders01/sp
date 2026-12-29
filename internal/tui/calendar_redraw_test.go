@@ -16,7 +16,7 @@ func TestCalendarMonthSharedNavigationDoesNotScrollGrid(t *testing.T) {
 	lipgloss.SetColorProfile(termenv.TrueColor)
 	t.Cleanup(func() { lipgloss.SetColorProfile(profile) })
 
-	// June starts on Monday. Two full weeks share a heading; the 15th is private only.
+	// June starts on Monday. Two full weeks share a heading; the 15th is empty.
 	var dates []string
 	for day := 1; day <= 15; day++ {
 		dates = append(dates, fmt.Sprintf("2026-06-%02d", day))
@@ -25,12 +25,9 @@ func TestCalendarMonthSharedNavigationDoesNotScrollGrid(t *testing.T) {
 	cal := app.cal
 	cal.SetThemePref(ThemePrefDark)
 	defer app.Close()
-	app.SetPrivacy(PrivacyHooks{Inspect: func(date string) (PublicPage, error) {
-		if date == dates[14] {
-			return PublicPage{HasPrivate: true}, nil
-		}
-		return PublicPage{Shared: "## 👩‍💻 Updates\n\n- Daily sync for " + date, HasPrivate: date == dates[3]}, nil
-	}})
+	for _, date := range dates[:14] {
+		app.days.SetPlaintext(date, "## 👩‍💻 Updates\n\n- Daily sync for "+date)
+	}
 
 	for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 24}, {Width: 126, Height: 40}} {
 		app.Update(size)
@@ -43,8 +40,8 @@ func TestCalendarMonthSharedNavigationDoesNotScrollGrid(t *testing.T) {
 				t.Fatalf("lost focus on %s:\n%s", date, plain)
 			}
 			if date == dates[14] {
-				if !strings.Contains(plain, "Private note hidden.") {
-					t.Fatalf("lost private-only placeholder:\n%s", plain)
+				if !strings.Contains(plain, "Entry is empty.") {
+					t.Fatalf("lost empty placeholder:\n%s", plain)
 				}
 			} else if !strings.Contains(plain, "👩‍💻 Updates") || !strings.Contains(plain, "Daily sync for "+date) {
 				t.Fatalf("lost shared preview on %s:\n%s", date, plain)

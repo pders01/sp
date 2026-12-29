@@ -11,37 +11,23 @@ type inputOwner uint8
 
 const (
 	baseOwner inputOwner = iota
-	sharedOwner
 	templatesOwner
-	writerOwner
-	unlockOwner
 	dateOwner
-	closedOwner
 )
 
 // Derive focus from the live models, never a second mutable modal stack.
-// Exclusive layers own even session shortcuts (help, review, find, busy work).
+// Exclusive layers own even session shortcuts (help, review, busy work).
 type interaction struct {
 	owner     inputOwner
 	exclusive bool
 }
 
 func (a *App) focus() interaction {
-	p := a.privacy
 	switch {
-	case p != nil && p.closed:
-		return interaction{closedOwner, true}
 	case a.dateJump != nil:
 		return interaction{dateOwner, true}
-	case p != nil && p.editor != nil:
-		e := p.editor
-		return interaction{writerOwner, e.keyHelp != nil || e.review != nil || e.input.Finding()}
-	case p != nil && (p.prompt != nil || p.job != nil):
-		return interaction{unlockOwner, p.keyHelp != nil || p.job != nil}
 	case a.templateChooser != nil:
 		return interaction{templatesOwner, a.templateChooser.keyHelp != nil}
-	case a.mode == ModeNotebook && a.nb.sharedActive():
-		return interaction{sharedOwner, a.nb.shared.help != nil}
 	case a.mode == ModeNotebook:
 		return interaction{baseOwner, a.nb.keyHelp != nil || a.nb.review != nil}
 	default:
@@ -52,16 +38,7 @@ func (a *App) focus() interaction {
 // Update handles lifecycle events independently of focus. Normalize literal
 // input before any shortcut dispatch, then deliver to just the visible owner.
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if _, ok := msg.(viewerTerminateMsg); ok {
-		a.quitting = true
-		return a, tea.Quit
-	}
 	if a.TerminalDone() {
-		// Don't replay keys across terminal programs. A queued lock request
-		// cancels the handoff and lets the pending quit close the session.
-		if key, ok := msg.(tea.KeyMsg); ok && key.Type == tea.KeyCtrlL && !key.Alt {
-			a.quitting = true
-		}
 		return a, nil
 	}
 	switch event := msg.(type) {
@@ -77,20 +54,13 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.nb.theme.HandleStatusExpire()
 		return a, nil
 	case editDoneMsg:
-		// Editor return is not a keystroke. Settle the buffer even when
-		// an overlay has taken focus, but never read it in private mode.
-		if a.privacy != nil {
-			return a, nil
-		}
-		return a.updateBase(event)
-	case privateUnlockedMsg, privateUnlockTickMsg:
-		cmd := a.updatePrivacySession(event)
-		return a, cmd
+		model, cmd := a.updateBase(event)
+		// Another writer may have appended while the editor was open,
+		// even if the human made no changes or their save conflicted.
+		a.refreshPage(event.date)
+		return model, cmd
 	}
 	focus := a.focus()
-	if focus.owner == closedOwner {
-		return a, nil
-	}
 	if applied, ok := msg.(templateAppliedMsg); ok {
 		if focus.owner == templatesOwner {
 			return a.finishTemplateApply(applied)
@@ -103,11 +73,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		msg = terminal.RejectedMsg{Reason: reason}
 	}
 	if key, ok := msg.(tea.KeyMsg); ok && !focus.exclusive {
-		if key.Type == tea.KeyCtrlL && !key.Alt && a.privacy != nil {
-			cmd := a.lockPrivacy()
-			return a, cmd
-		}
-		if key.Type == tea.KeyCtrlT && (focus.owner == baseOwner || focus.owner == sharedOwner || focus.owner == writerOwner) {
+		if key.Type == tea.KeyCtrlT && focus.owner == baseOwner {
 			a.cycleAppearance()
 			return a, nil
 		}
@@ -120,15 +86,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch focus.owner {
 	case dateOwner:
 		return a.updateDateJump(msg)
-	case writerOwner:
-		cmd := a.updateWriter(msg)
-		return a, cmd
-	case unlockOwner:
-		cmd := a.updateUnlock(msg)
-		return a, cmd
 	case templatesOwner:
 		return a.updateTemplateChooser(msg)
-	case sharedOwner, baseOwner:
+	case baseOwner:
 		return a.updateBase(msg)
 	default:
 		return a, nil
@@ -150,10 +110,6 @@ func (a *App) selectedDate() string {
 }
 
 func (a *App) viewerShortcut(key tea.KeyMsg) (bool, tea.Cmd) {
-	p := a.privacy
-	if key.Type == tea.KeyEnter && p != nil && a.mode == ModeNotebook {
-		return true, a.startPrivateEdit(a.nb.editDate())
-	}
 	if key.Type != tea.KeyRunes || key.Alt || len(key.Runes) != 1 {
 		return false, nil
 	}
@@ -173,30 +129,12 @@ func (a *App) viewerShortcut(key tea.KeyMsg) (bool, tea.Cmd) {
 		}
 		a.dateJump = newDateJumpPrompt(current, a.cal.width, a.cal.height)
 		return true, nil
-	case 'u':
-		if p != nil {
-			return true, a.startUnlock()
-		}
-	case 'e', 'i':
-		if p != nil && a.mode == ModeNotebook {
-			return true, a.startPrivateEdit(a.nb.editDate())
-		}
-		if p != nil && a.cal.view == ViewMonth {
-			return true, a.startPrivateEdit(a.cal.CursorDate())
-		}
 	case 'a':
 		date := a.selectedDate()
 		if date == "" {
 			return true, nil
 		}
-		if p == nil {
-			return a.openTemplateChooser(date), nil
-		}
-		if p.hooks.IsUnlocked == nil || !p.hooks.IsUnlocked() {
-			return true, a.unlockFor(unlockIntent{action: unlockForTemplates, date: date})
-		}
-		a.openPrivateTemplates(date)
-		return true, nil
+		return a.openTemplateChooser(date), nil
 	}
 	return false, nil
 }

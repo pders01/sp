@@ -15,8 +15,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// RejectedMsg invalidates the entire current secret, not just the bad
-// suffix. A later physical Enter must never authenticate an accepted prefix.
+// RejectedMsg prevents an invalid paste from submitting a partial date.
 type RejectedMsg struct{ Reason string }
 
 // The start travels through the same ordered transport as keys. Its timer is
@@ -178,7 +177,7 @@ func (r *terminalInput) Read(out []byte) (int, error) {
 	}
 	clear(buf)
 	// Tea discards bytes returned WITH an error. Defer EOF until after our
-	// final rejection event; truncated paste/UTF-8 must poison a secret too.
+	// final rejection event; truncated paste/UTF-8 must also be rejected.
 	if err != nil {
 		r.eof = true
 		// A lone physical Escape remains eligible for bounded resolution at
@@ -288,7 +287,7 @@ func (r *terminalInput) byte(b byte) {
 			clear(r.pending)
 			r.pending = nil
 			// Reject the boundary byte too. In particular an Enter after an
-			// incomplete rune is not a secret submission.
+			// incomplete rune is not a submission.
 			return
 		}
 		r.pending = append(r.pending, b)

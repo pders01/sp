@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -21,7 +20,7 @@ func templateWorkflowApp(t *testing.T, mode AppMode, apply TemplateApplier) *App
 	t.Cleanup(app.Close)
 	app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	app.SetTemplates([]DayTemplate{{ID: "one", Name: "Section one"}, {ID: "two", Name: "Section two"}}, apply)
-	app.Update(privacyKey("a"))
+	app.Update(testKey("a"))
 	if app.templateChooser == nil {
 		t.Fatal("chooser did not open")
 	}
@@ -70,7 +69,7 @@ func TestTemplateWorkflowSaveNowSelectionAndHistory(t *testing.T) {
 	if !strings.Contains(app.View(), "Nothing selected") {
 		t.Fatal("empty selection feedback is missing")
 	}
-	app.Update(privacyKey(" "))
+	app.Update(testKey(" "))
 	if view = ansi.Strip(app.View()); !strings.Contains(view, "[✓] [applied] [append again] Section one") {
 		t.Fatalf("selection and history are not independent: %s", view)
 	}
@@ -83,14 +82,14 @@ func TestTemplateWorkflowSaveNowSelectionAndHistory(t *testing.T) {
 	app.Update(tea.KeyMsg{Type: tea.KeyEsc}) // Close help, not the chooser.
 	cmd := templateWorkflowStart(t, app)
 	app.Update(cmd())
-	if calls != 1 || !app.templateApplied(date, "one") || app.cal.days.Preview(date) != "another copy" || app.nb.days.Plaintext(date) != "another copy" {
+	if calls != 1 || !app.templateApplied(date, "one") || app.cal.days.Plaintext(date) != "another copy" || app.nb.days.Plaintext(date) != "another copy" {
 		t.Fatal("append-again outcome did not propagate")
 	}
 }
 
 func TestTemplateWorkflowFailuresRetainActionableRetryContext(t *testing.T) {
 	for _, mode := range []AppMode{ModeCalendar, ModeNotebook} {
-		for _, applyErr := range []error{errors.New("synthetic storage unavailable"), scratchpad.ErrLocked, scratchpad.ErrDurabilityUnconfirmed} {
+		for _, applyErr := range []error{errors.New("synthetic storage unavailable"), scratchpad.ErrLegacy, scratchpad.ErrDurabilityUnconfirmed} {
 			t.Run(fmt.Sprintf("%d/%v", mode, applyErr), func(t *testing.T) {
 				calls := 0
 				app := templateWorkflowApp(t, mode, func(_ context.Context, _ string, selections []TemplateSelection) (TemplateApplyResult, error) {
@@ -105,7 +104,7 @@ func TestTemplateWorkflowFailuresRetainActionableRetryContext(t *testing.T) {
 				})
 				date := app.templateChooser.date
 				app.Update(tea.KeyMsg{Type: tea.KeyDown})
-				app.Update(privacyKey(" "))
+				app.Update(testKey(" "))
 				chooser := app.templateChooser
 				cmd := templateWorkflowStart(t, app)
 				// Completion must reveal the error even if help was opened while saving.
@@ -114,7 +113,7 @@ func TestTemplateWorkflowFailuresRetainActionableRetryContext(t *testing.T) {
 				if next != nil || app.templateChooser != chooser || chooser.applying || chooser.cancel != nil || chooser.keyHelp != nil || chooser.cursor != 1 || !chooser.selected["two"] {
 					t.Fatal("failure discarded retry context or hid its outcome")
 				}
-				if app.templateApplied(date, "two") || app.cal.days.Preview(date) == "unpublished text" || app.nb.days.Plaintext(date) == "unpublished text" {
+				if app.templateApplied(date, "two") || app.cal.days.Plaintext(date) == "unpublished text" || app.nb.days.Plaintext(date) == "unpublished text" {
 					t.Fatal("unpublished failure mutated saved state")
 				}
 				status := templateWorkflowStatus(app)
@@ -125,11 +124,11 @@ func TestTemplateWorkflowFailuresRetainActionableRetryContext(t *testing.T) {
 				if status.StatusText() == "" || chooser.feedback == "" {
 					t.Fatal("unrelated expiration erased the failure")
 				}
-				app.Update(privacyKey(" ")) // Clearing selection must not erase the error.
+				app.Update(testKey(" ")) // Clearing selection must not erase the error.
 				if _, next := app.Update(tea.KeyMsg{Type: tea.KeyEnter}); next != nil || !strings.Contains(chooser.feedback, applyErr.Error()) || !strings.Contains(chooser.feedbackText(), "Nothing selected") {
 					t.Fatal("empty selection erased the persistent diagnostic")
 				}
-				app.Update(privacyKey(" "))
+				app.Update(testKey(" "))
 				if strings.Contains(chooser.feedbackText(), "Nothing selected") {
 					t.Fatal("selection feedback remained stale after selecting a section")
 				}
@@ -140,7 +139,7 @@ func TestTemplateWorkflowFailuresRetainActionableRetryContext(t *testing.T) {
 				app.Update(tea.KeyMsg{Type: tea.KeyEsc})
 				cmd = templateWorkflowStart(t, app)
 				app.Update(cmd())
-				if calls != 2 || app.templateChooser != nil || app.cal.days.Preview(date) != "persisted retry" || app.nb.days.Plaintext(date) != "persisted retry" {
+				if calls != 2 || app.templateChooser != nil || app.cal.days.Plaintext(date) != "persisted retry" || app.nb.days.Plaintext(date) != "persisted retry" {
 					t.Fatal("retry did not publish through both views")
 				}
 			})
@@ -159,7 +158,7 @@ func TestTemplateWorkflowEscapeCancelsAndWaitsWithoutLeavingApp(t *testing.T) {
 				return TemplateApplyResult{}, ctx.Err()
 			})
 			date, page := app.cal.CursorDate(), app.nb.GetCurrentPage()
-			app.Update(privacyKey(" "))
+			app.Update(testKey(" "))
 			cmd := templateWorkflowStart(t, app)
 			chooser := app.templateChooser
 			for range 2 {
@@ -168,7 +167,7 @@ func TestTemplateWorkflowEscapeCancelsAndWaitsWithoutLeavingApp(t *testing.T) {
 				}
 			}
 			app.Update(tea.KeyMsg{Type: tea.KeyEnter})
-			app.Update(privacyKey(" "))
+			app.Update(testKey(" "))
 			app.Update(tea.KeyMsg{Type: tea.KeyDown})
 			if app.templateChooser != chooser || !chooser.applying || !chooser.cancelRequested || !chooser.selected["one"] || chooser.cursor != 0 || app.IsQuitting() {
 				t.Fatal("cancellation did not retain and freeze the pending workflow")
@@ -190,104 +189,6 @@ func TestTemplateWorkflowEscapeCancelsAndWaitsWithoutLeavingApp(t *testing.T) {
 	}
 }
 
-func TestTemplateWorkflowPublishedCancellationAndWarnings(t *testing.T) {
-	for _, mode := range []AppMode{ModeCalendar, ModeNotebook} {
-		for _, private := range []bool{false, true} {
-			for _, cancel := range []bool{false, true} {
-				for _, applyErr := range []error{nil, scratchpad.ErrDurabilityUnconfirmed, context.Canceled, errors.New("synthetic post-publication error")} {
-					if !cancel && applyErr == nil {
-						continue // Normal editor launch is covered separately.
-					}
-					t.Run(fmt.Sprintf("mode=%d/private=%t/cancel=%t/err=%v", mode, private, cancel, applyErr), func(t *testing.T) {
-						const content = "PRIVATE_SYNTHETIC_TEMPLATE"
-						app := templateWorkflowApp(t, mode, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
-							return TemplateApplyResult{Content: content, Applied: []string{"one"}, Published: true}, applyErr
-						})
-						date := app.templateChooser.date
-						page, cursor := app.nb.GetCurrentPage(), app.cal.CursorDate()
-						if private {
-							app.SetPrivacy(PrivacyHooks{
-								Inspect: func(string) (PublicPage, error) { return PublicPage{Shared: "SHARED", HasPrivate: true}, nil },
-								// Deliberately omit template metadata from the reload: the
-								// authoritative completion must not lose its applied IDs.
-								Load: func(string) (PrivatePage, error) {
-									return PrivatePage{Private: content, Shared: "SHARED", HasPrivate: true}, nil
-								},
-							})
-						}
-						app.Update(privacyKey(" "))
-						cmd := templateWorkflowStart(t, app)
-						if cancel {
-							app.Update(tea.KeyMsg{Type: tea.KeyEsc})
-						}
-						if _, next := app.Update(cmd()); next != nil {
-							t.Fatal("cancelled/warning outcome launched an editor or expiration command")
-						}
-						if !app.cal.HasData(date) || !app.templateApplied(date, "one") || app.nb.GetCurrentPage() != page || app.cal.CursorDate() != cursor || app.IsQuitting() {
-							t.Fatal("published outcome lost cross-view state or changed focus")
-						}
-						if app.privacy != nil && (app.privacy.editor != nil || app.privacy.prompt != nil) {
-							t.Fatal("cancellation/warning started private editing or unlock")
-						}
-						status := templateWorkflowStatus(app)
-						if !status.statusExpiry.IsZero() {
-							t.Fatal("publication/cancellation warning expires")
-						}
-						if cancel && !strings.Contains(status.StatusText(), "Cancellation after commit") {
-							t.Fatal("cancellation after commit was reported as a rollback")
-						}
-						if errors.Is(applyErr, scratchpad.ErrDurabilityUnconfirmed) && !strings.Contains(status.StatusText(), "durability is unconfirmed") {
-							t.Fatal("durability uncertainty is hidden")
-						}
-						if applyErr != nil {
-							if app.templateChooser == nil || !app.templateChooser.selected["one"] || !strings.Contains(app.templateChooser.feedback, "Enter appends another copy") {
-								t.Fatal("published warning lost selection or invites an unsafe blind retry")
-							}
-						} else if app.templateChooser != nil {
-							t.Fatal("successful cancellation outcome did not return to the surrounding app")
-						}
-						if private {
-							assertIndexExcludes(t, app, content)
-						} else if app.cal.days.Preview(date) != content || app.nb.days.Plaintext(date) != content {
-							t.Fatal("published plaintext was not projected to both views")
-						}
-					})
-				}
-			}
-		}
-	}
-}
-
-func TestTemplateWorkflowEditorCancellationDoesNotUndoSavedInsertion(t *testing.T) {
-	const content = "PRIVATE_SYNTHETIC_TEMPLATE"
-	persisted, saves := "", 0
-	app := templateWorkflowApp(t, ModeNotebook, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
-		persisted = content
-		return TemplateApplyResult{Content: persisted, Applied: []string{"one"}}, nil
-	})
-	date := app.templateChooser.date
-	app.SetPrivacy(PrivacyHooks{
-		Inspect: func(string) (PublicPage, error) { return PublicPage{HasPrivate: persisted != ""}, nil },
-		Load: func(string) (PrivatePage, error) {
-			return PrivatePage{Private: persisted, Applied: []string{"one"}}, nil
-		},
-		Save: func(_, _, _ string) error { saves++; return nil },
-	})
-	app.Update(privacyKey(" "))
-	cmd := templateWorkflowStart(t, app)
-	app.Update(cmd()) // Do not execute the editor's blink command.
-	if app.templateChooser != nil || app.privacy.editor == nil || app.privacy.editor.input.Value() != content || persisted != content {
-		t.Fatal("editor did not start from already-persisted template content")
-	}
-	app.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	if app.privacy.editor != nil || persisted != content || saves != 0 || !app.templateApplied(date, "one") {
-		t.Fatal("editor cancellation rolled back or rewrote the insertion")
-	}
-	if strings.Contains(app.nb.days.Plaintext(date), content) || strings.Contains(app.cal.days.Preview(date), content) {
-		t.Fatal("private insertion leaked on editor cancellation")
-	}
-}
-
 func TestTemplateWorkflowStaleResultsCannotMutateNewChooserOrRetry(t *testing.T) {
 	for _, reopen := range []bool{false, true} {
 		t.Run(fmt.Sprintf("reopen=%t", reopen), func(t *testing.T) {
@@ -302,13 +203,13 @@ func TestTemplateWorkflowStaleResultsCannotMutateNewChooserOrRetry(t *testing.T)
 				}
 				return TemplateApplyResult{Content: "current result", Applied: []string{"one"}}, nil
 			})
-			app.Update(privacyKey(" "))
+			app.Update(testKey(" "))
 			old := templateWorkflowStart(t, app)().(templateAppliedMsg)
 			app.Update(old)
 			if reopen {
 				app.Update(tea.KeyMsg{Type: tea.KeyEsc})
-				app.Update(privacyKey("a"))
-				app.Update(privacyKey(" "))
+				app.Update(testKey("a"))
+				app.Update(testKey(" "))
 			}
 			cmd := templateWorkflowStart(t, app)
 			chooser, attempt := app.templateChooser, app.templateChooser.attempt
@@ -318,104 +219,15 @@ func TestTemplateWorkflowStaleResultsCannotMutateNewChooserOrRetry(t *testing.T)
 			old.result = TemplateApplyResult{Content: "STALE", Applied: []string{"two"}, Published: true}
 			app.Update(old)
 			app.Update(templateAppliedMsg{date: chooser.date, result: old.result}) // No attempt identity.
-			if app.templateChooser != chooser || !chooser.applying || chooser.attempt != attempt || app.templateApplied(chooser.date, "two") || app.cal.days.Preview(chooser.date) == "STALE" {
+			if app.templateChooser != chooser || !chooser.applying || chooser.attempt != attempt || app.templateApplied(chooser.date, "two") || app.cal.days.Plaintext(chooser.date) == "STALE" {
 				t.Fatal("stale completion mutated a newer chooser or its saved state")
 			}
 			current := cmd()
 			app.Update(current)
 			app.Update(old)
 			app.Update(current) // Completed attempts cannot be replayed either.
-			if app.templateChooser != nil || app.cal.days.Preview(chooser.date) != "current result" || app.nb.days.Plaintext(chooser.date) != "current result" || app.templateApplied(chooser.date, "two") {
+			if app.templateChooser != nil || app.cal.days.Plaintext(chooser.date) != "current result" || app.nb.days.Plaintext(chooser.date) != "current result" || app.templateApplied(chooser.date, "two") {
 				t.Fatal("late completion mutated state after the current chooser closed")
-			}
-		})
-	}
-}
-
-func TestTemplateWorkflowPrivateLoadFailureNeverFallsBackToPlaintext(t *testing.T) {
-	for _, missingLoader := range []bool{false, true} {
-		t.Run(fmt.Sprintf("missingLoader=%t", missingLoader), func(t *testing.T) {
-			const content = "PRIVATE_SYNTHETIC_TEMPLATE"
-			app := templateWorkflowApp(t, ModeCalendar, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
-				return TemplateApplyResult{Content: content, Applied: []string{"one"}}, nil
-			})
-			hooks := PrivacyHooks{}
-			if !missingLoader {
-				hooks.Load = func(string) (PrivatePage, error) {
-					return PrivatePage{}, errors.New("synthetic encrypted load failure")
-				}
-			}
-			app.SetPrivacy(hooks)
-			app.Update(privacyKey(" "))
-			cmd := templateWorkflowStart(t, app)
-			if _, next := app.Update(cmd()); next != nil {
-				t.Fatal("failed/missing private loader launched a fallback editor")
-			}
-			if app.privacy.editor != nil || app.external.editor != nil || app.external.loader != nil {
-				t.Fatal("a plaintext editing path remained available")
-			}
-			assertIndexExcludes(t, app, content)
-		})
-	}
-}
-
-func TestTemplateWorkflowCancelledAttemptCanRetryAndEdit(t *testing.T) {
-	for _, startFirst := range []bool{false, true} {
-		t.Run(fmt.Sprintf("start-before-cancel=%t", startFirst), func(t *testing.T) {
-			calls := 0
-			allowStart := make(chan struct{})
-			started := make(chan error, 1)
-			app := templateWorkflowApp(t, ModeNotebook, func(ctx context.Context, _ string, _ []TemplateSelection) (TemplateApplyResult, error) {
-				calls++
-				if calls == 1 {
-					// Force both legal orderings. Accepted work can enter before
-					// Escape; it must await cancellation, not assume it on entry.
-					select {
-					case <-allowStart:
-					case <-ctx.Done(): // Also let cleanup join a failed test.
-					}
-					started <- ctx.Err()
-					<-ctx.Done()
-					return TemplateApplyResult{}, ctx.Err()
-				}
-				if ctx.Err() != nil {
-					t.Error("retry reused the cancelled context")
-					return TemplateApplyResult{}, ctx.Err()
-				}
-				return TemplateApplyResult{Applied: []string{"one"}}, nil
-			})
-			app.SetPrivacy(PrivacyHooks{Load: func(string) (PrivatePage, error) {
-				return PrivatePage{Private: "synthetic persisted template", Applied: []string{"one"}}, nil
-			}})
-			app.Update(privacyKey(" "))
-			first := templateWorkflowStart(t, app)
-			awaitStart := func(wantCanceled bool) {
-				select {
-				case err := <-started:
-					if errors.Is(err, context.Canceled) != wantCanceled {
-						t.Fatalf("entry context = %v, want canceled=%t", err, wantCanceled)
-					}
-				case <-time.After(5 * time.Second):
-					t.Fatal("first applier did not start")
-				}
-			}
-			if startFirst {
-				close(allowStart)
-				awaitStart(false)
-			}
-			app.Update(tea.KeyMsg{Type: tea.KeyEsc})
-			if !startFirst {
-				close(allowStart)
-				awaitStart(true)
-			}
-			app.Update(first())
-			second := templateWorkflowStart(t, app)
-			if app.templateChooser.cancelRequested {
-				t.Fatal("retry retained the previous cancellation request")
-			}
-			app.Update(second())
-			if calls != 2 || app.templateChooser != nil || app.privacy.editor == nil {
-				t.Fatal("successful explicit retry was incorrectly prevented from editing")
 			}
 		})
 	}
@@ -442,7 +254,7 @@ func TestTemplateWorkflowLongErrorAndResizeRetainDetails(t *testing.T) {
 	app := templateWorkflowApp(t, ModeCalendar, func(context.Context, string, []TemplateSelection) (TemplateApplyResult, error) {
 		return TemplateApplyResult{}, errors.New(diagnostic)
 	})
-	app.Update(privacyKey(" "))
+	app.Update(testKey(" "))
 	app.Update(templateWorkflowStart(t, app)())
 	chooser := app.templateChooser
 	for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 12}, {Width: 30, Height: 10}, {Width: 0, Height: 0}, {Width: 120, Height: 40}} {

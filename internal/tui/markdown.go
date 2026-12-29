@@ -48,7 +48,6 @@ func documentStyle(style string) glamouransi.StyleConfig {
 }
 
 // renderDocument returns one independently rendered, terminal-safe document.
-// Never concatenate private and shared source before calling it.
 func renderDocument(text, style string, width int) string {
 	text, restoreEntities, renderMarkdown := markdownDisplaySource(text)
 	if renderMarkdown {

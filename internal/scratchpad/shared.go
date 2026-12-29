@@ -1,72 +1,29 @@
 package scratchpad
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 )
 
-// SharedPage deliberately has no private content or ciphertext field. Legacy
-// indicates that a plaintext private document exists, not permission to read it.
+// SharedPage is the complete day without internal storage metadata.
 type SharedPage struct {
-	Date       string
-	Exists     bool
-	Content    string
-	HasPrivate bool
-	Legacy     bool
+	Date    string
+	Exists  bool
+	Content string
 }
 
-// ReadShared never decrypts or returns legacy private content, even if unlocked.
 func (m *Manager) ReadShared(date string) (*SharedPage, error) {
-	if err := validateDate(date); err != nil {
-		return nil, err
-	}
-	metadata, _, err := m.readMetadata()
+	note, err := m.GetByDate(date)
 	if err != nil {
 		return nil, err
 	}
-	data, err := readBounded(filepath.Join(m.storageDir, date+".json"), maxDocumentSize)
-	if os.IsNotExist(err) {
-		return &SharedPage{Date: date}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	r, err := decodeRecord(data, date)
-	if err != nil {
-		return nil, err
-	}
-	if r.Private != nil && metadata == nil {
-		return nil, errors.New("encrypted scratchpad exists but privacy metadata is missing")
-	}
-	page := r.sharedPage()
-	return &page, nil
-}
-
-// SharedSnapshot reports the public portion of the revision already loaded
-// or published. Unsaved changes and later appends are not part of this view.
-// Use ReadShared instead when no personal document is needed.
-func (s *Scratchpad) SharedSnapshot() SharedPage {
-	if s.disk == nil {
-		return SharedPage{Date: s.Date}
-	}
-	return s.disk.sharedPage()
-}
-
-func (r *diskRecord) sharedPage() SharedPage {
-	return SharedPage{Date: r.Date, Exists: true, Content: r.Agent.Content, HasPrivate: r.Private != nil || r.legacy != nil, Legacy: r.legacy != nil}
-}
-
-// HasPrivacyIdentity inspects validated metadata only, including the retained
-// identity of a disabled store. It never unlocks or decrypts private notes.
-func (m *Manager) HasPrivacyIdentity() (bool, error) {
-	metadata, _, err := m.readMetadata()
-	return metadata != nil, err
+	return &SharedPage{Date: date, Exists: note.exists, Content: note.Content}, nil
 }
 
 // ValidateSharedDate validates a shared-operation date without opening storage.
@@ -113,9 +70,7 @@ func normalizeAppend(date, section, source string, bullets []string) ([]string, 
 	return normalized, nil
 }
 
-// Append changes only the shared agent area. It serializes the entire read /
-// modify / publish operation with private saves and migration. Attribution is
-// self-reported and is not cryptographically authenticated.
+// Append serializes the whole read/modify/write with human saves.
 func (m *Manager) Append(date, section, source string, bullets []string) error {
 	_, err := m.AppendDetailed(date, section, source, bullets)
 	return err
@@ -129,71 +84,41 @@ func (m *Manager) AppendDetailed(date, section, source string, bullets []string)
 	if err != nil {
 		return nil, err
 	}
-	storeLock, err := lockNote(m.storageDir, "privacy")
-	if err != nil {
-		return nil, err
-	}
-	defer storeLock.Close()
-	enabled, err := m.PrivacyEnabled()
-	if err != nil {
-		return nil, err
-	}
-	lock, err := lockNote(m.storageDir, date)
-	if err != nil {
-		return nil, err
-	}
-	defer lock.Close()
-	filename := filepath.Join(m.storageDir, date+".json")
-	data, err := readBounded(filename, maxDocumentSize)
-	var r *diskRecord
-	switch {
-	case os.IsNotExist(err):
-		r = &diskRecord{Version: 2, Date: date}
-	case err != nil:
-		return nil, err
-	default:
-		r, err = decodeRecord(data, date)
-		if err != nil {
-			return nil, err
+	var result *AppendResult
+	err = m.withWriteLock(date, func() error {
+		note, loadErr := m.load(date, false)
+		if loadErr != nil {
+			return loadErr
 		}
-	}
-	if enabled && r.legacy != nil {
-		return nil, errors.New("legacy plaintext page must be migrated before shared append")
-	}
-	content, added, err := appendBullets(r.Agent.Content, section, normalized)
-	if err != nil {
-		return nil, err
-	}
-	result := &AppendResult{Date: date, Section: section, Source: source, Added: append([]string{}, added...), Duplicates: []string{}}
-	// An added value consumes only its first occurrence; all other requested
-	// occurrences were skipped by appendBullets, whether preexisting or repeated.
-	pending := make(map[string]bool, len(added))
-	for _, bullet := range added {
-		pending[bullet] = true
-	}
-	for _, bullet := range normalized {
-		if pending[bullet] {
-			delete(pending, bullet)
-		} else {
-			result.Duplicates = append(result.Duplicates, bullet)
+		content, added, appendErr := appendBullets(note.Content, section, normalized)
+		if appendErr != nil {
+			return appendErr
 		}
-	}
-	if len(added) == 0 {
-		return result, nil
-	}
-	id, err := randomID()
-	if err != nil {
-		return nil, err
-	}
-	now := time.Now()
-	r.Agent.Content = content
-	r.Agent.Modified = now
-	r.Agent.Contributions = append(r.Agent.Contributions, Contribution{ID: id, Date: date, Source: source, Section: section, Bullets: added, Created: now})
-	data, err = marshalRecord(r)
-	if err != nil {
-		return nil, err
-	}
-	_, err = publish(filename, data, false, syncDirectory)
+		result = &AppendResult{Date: date, Section: section, Source: source, Added: append([]string{}, added...), Duplicates: []string{}}
+		// An added value consumes only its first occurrence; all other requested
+		// occurrences were skipped by appendBullets, whether preexisting or repeated.
+		pending := make(map[string]bool, len(added))
+		for _, bullet := range added {
+			pending[bullet] = true
+		}
+		for _, bullet := range normalized {
+			if pending[bullet] {
+				delete(pending, bullet)
+			} else {
+				result.Duplicates = append(result.Duplicates, bullet)
+			}
+		}
+		if len(added) == 0 {
+			return nil
+		}
+		var id [16]byte
+		if _, idErr := rand.Read(id[:]); idErr != nil {
+			return idErr
+		}
+		note.Content = content
+		note.Contributions = append(note.Contributions, Contribution{ID: hex.EncodeToString(id[:]), Date: date, Source: source, Section: section, Bullets: added, Created: time.Now()})
+		return m.publishPage(note, syncDirectory)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -234,12 +159,9 @@ func normalizeBullet(s string) (string, error) {
 	return s, nil
 }
 
-func validateAgent(agent AgentArea, date string) error {
-	if !utf8.ValidString(agent.Content) {
-		return errors.New("invalid agent content encoding")
-	}
+func validateContributions(history []Contribution, date string) error {
 	ids := map[string]bool{}
-	for _, c := range agent.Contributions {
+	for _, c := range history {
 		if c.ID == "" || len(c.ID) > 128 || ids[c.ID] || c.Date != date {
 			return errors.New("invalid contribution identity/date")
 		}
@@ -294,7 +216,7 @@ func appendBullets(content, section string, bullets []string) (updatedContent st
 				}
 				if level == 3 && title == section {
 					if start >= 0 {
-						return "", nil, errors.New("ambiguous duplicate shared section heading")
+						return "", nil, errors.New("ambiguous duplicate section heading")
 					}
 					start = offset + len(raw)
 				}
@@ -306,7 +228,7 @@ func appendBullets(content, section string, bullets []string) (updatedContent st
 		offset += len(raw)
 	}
 	if fenceChar != 0 {
-		return "", nil, errors.New("shared content has an unclosed code fence")
+		return "", nil, errors.New("page has an unclosed code fence")
 	}
 	var added []string
 	for _, bullet := range bullets {

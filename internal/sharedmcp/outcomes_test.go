@@ -74,18 +74,3 @@ func TestBackendBoundsNeverBecomeMissingOrEmptySuccess(t *testing.T) {
 		})
 	}
 }
-
-func TestPrivateOnlyLegacyAndCaseAliasedPolicy(t *testing.T) {
-	store := t.TempDir()
-	record := legacyFixture()
-	delete(record, "agent")
-	fixture(t, store, testDate+".json", record)
-	read := execute(managerAt(t, store), toolCall{date: testDate}).Structured.(readResult)
-	if read.Status != "no_shared" || read.Content != "" {
-		t.Fatal("private-only legacy fallback")
-	}
-	if err := os.Rename(filepath.Join(store, testDate+".json"), filepath.Join(store, testDate+".JSON")); err != nil {
-		t.Fatal(err)
-	}
-	toolError(t, execute(managerAt(t, store), toolCall{append: true, date: testDate, section: "Updates", source: "synthetic", bullets: []string{"public"}}), "APPEND_UNCONFIRMED", "unknown")
-}

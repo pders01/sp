@@ -30,7 +30,7 @@ func TestMissingEditorKeepsViewerOpen(t *testing.T) {
 	for _, mode := range []AppMode{ModeCalendar, ModeNotebook} {
 		app := testViewer([]string{"2000-01-01"}, mode)
 		app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-		app.Update(privacyKey("e"))
+		app.Update(testKey("e"))
 		if app.Mode() != mode || app.IsQuitting() || !strings.Contains(app.View(), "Editor unavailable") {
 			t.Fatal("an unwired edit should leave browsing available")
 		}
@@ -291,10 +291,10 @@ func TestCalendarFinishEditUpdatesHasData(t *testing.T) {
 	if !cal.HasData("2024-05-04") {
 		t.Error("calendar should mark the date as having data after edit")
 	}
-	if got := extractPreview(cal.days.Preview("2024-05-04")); got != "New entry" {
+	if got := extractPreview(cal.days.Plaintext("2024-05-04")); got != "New entry" {
 		t.Errorf("preview = %q, want %q", got, "New entry")
 	}
-	if got := cal.days.Preview("2024-05-04"); got != "# New entry\n" {
+	if got := cal.days.Plaintext("2024-05-04"); got != "# New entry\n" {
 		t.Errorf("content = %q, want edited document", got)
 	}
 }

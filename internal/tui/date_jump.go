@@ -12,7 +12,7 @@ import (
 
 type dateJumpPrompt struct {
 	current       string
-	input         privateInput // Literal ASCII date only; no clipboard commands.
+	input         dateInput // Literal ASCII date only; no clipboard commands.
 	err           string
 	rejected      bool
 	width, height int
@@ -20,16 +20,13 @@ type dateJumpPrompt struct {
 }
 
 func newDateJumpPrompt(current string, width, height int) *dateJumpPrompt {
-	p := &dateJumpPrompt{current: current, input: newPrivateInput()}
-	p.input.Focus()
+	p := &dateJumpPrompt{current: current}
 	p.resize(width, height)
 	return p
 }
 
 func (p *dateJumpPrompt) resize(width, height int) {
 	p.width, p.height = max(0, width), max(0, height)
-	p.input.SetWidth(max(1, min(11, width-12)))
-	p.input.SetHeight(1)
 	if p.keyHelp != nil {
 		p.keyHelp.resize(width, height)
 	}
@@ -39,7 +36,7 @@ func (p *dateJumpPrompt) insert(text string) {
 	if text == "" {
 		return
 	}
-	valid := len(text) <= 10-len(p.input.Value())
+	valid := len(text) <= 10-len(p.input.text)
 	for i := 0; valid && i < len(text); i++ {
 		valid = text[i] == '-' || text[i] >= '0' && text[i] <= '9'
 	}
@@ -74,14 +71,14 @@ func (p *dateJumpPrompt) update(msg tea.Msg) (date string, dismissed bool) {
 	}
 	switch key.Type {
 	case tea.KeyF1:
-		p.keyHelp = newKeyHelp("Jump to date", dateJumpBindings(), p.err+"\nSelection only: no save or content search. Private loading is limited to the selected page. Calendar jumps focus the month; notebook jumps open the selected day.", p.width, p.height)
+		p.keyHelp = newKeyHelp("Jump to date", dateJumpBindings(), p.err+"\nSelection only: no save or content search. Calendar jumps focus the month; notebook jumps open the selected day.", p.width, p.height)
 	case tea.KeyEsc, tea.KeyCtrlC:
 		return "", true
 	case tea.KeyEnter:
 		if p.rejected {
 			return "", false
 		}
-		value := p.input.Value()
+		value := p.input.text
 		parsed, err := time.Parse(time.DateOnly, value)
 		if err != nil || parsed.Format(time.DateOnly) != value {
 			p.err = "Enter a valid date in exact YYYY-MM-DD format."
@@ -93,13 +90,13 @@ func (p *dateJumpPrompt) update(msg tea.Msg) (date string, dismissed bool) {
 	case tea.KeySpace, tea.KeyTab:
 		p.insert(" ") // Rejected, never trimmed or silently normalized.
 	case tea.KeyCtrlU:
-		p.input.SetValue("")
+		p.input = dateInput{}
 		p.err, p.rejected = "", false
 	case tea.KeyBackspace, tea.KeyCtrlH, tea.KeyDelete, tea.KeyCtrlD, tea.KeyCtrlK:
-		p.input, _ = p.input.Update(msg)
+		p.input.edit(key.Type)
 		p.err, p.rejected = "", false
 	case tea.KeyLeft, tea.KeyRight, tea.KeyHome, tea.KeyEnd, tea.KeyCtrlA, tea.KeyCtrlE:
-		p.input, _ = p.input.Update(msg)
+		p.input.edit(key.Type)
 	}
 	return "", false
 }
@@ -149,10 +146,45 @@ func (a *App) updateDateJump(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if a.mode == ModeCalendar {
 		a.cal.SetCursor(date) // Explicit date selection resets preferred day.
-		a.refreshPublicPage(date)
+		a.refreshPage(date)
 	} else {
 		a.nb.theme.SetStatus("Date selected. Enter/e: edit or create.", 0)
-		a.drillToNotebook(date) // Loads only this selected private page, if enabled.
+		a.drillToNotebook(date)
 	}
 	return a, nil
+}
+
+// The date prompt accepts at most ten ASCII bytes, never editor commands.
+type dateInput struct {
+	text string
+	pos  int
+}
+
+func (d *dateInput) insert(s string) { d.text = d.text[:d.pos] + s + d.text[d.pos:]; d.pos += len(s) }
+func (d dateInput) View() string {
+	line := d.text + " "
+	return line[:d.pos] + lipgloss.NewStyle().Reverse(true).Render(line[d.pos:d.pos+1]) + line[d.pos+1:]
+}
+func (d *dateInput) edit(key tea.KeyType) {
+	switch key {
+	case tea.KeyLeft:
+		d.pos = max(0, d.pos-1)
+	case tea.KeyRight:
+		d.pos = min(len(d.text), d.pos+1)
+	case tea.KeyHome, tea.KeyCtrlA:
+		d.pos = 0
+	case tea.KeyEnd, tea.KeyCtrlE:
+		d.pos = len(d.text)
+	case tea.KeyBackspace, tea.KeyCtrlH:
+		if d.pos > 0 {
+			d.text = d.text[:d.pos-1] + d.text[d.pos:]
+			d.pos--
+		}
+	case tea.KeyDelete, tea.KeyCtrlD:
+		if d.pos < len(d.text) {
+			d.text = d.text[:d.pos] + d.text[d.pos+1:]
+		}
+	case tea.KeyCtrlK:
+		d.text = d.text[:d.pos]
+	}
 }
