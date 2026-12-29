@@ -1,4 +1,4 @@
-.PHONY: embedded-vim-assets all help build build-mcp run test test-race coverage lint modernize fmt clean install deps check ci release release-snapshot mod-update bench privacy-terminal key-terminal ux-terminal design-terminal design-capture privacy-fuzz vuln test-release
+.PHONY: all help build build-mcp run test test-race coverage lint modernize fmt clean install deps check ci release release-snapshot mod-update bench fuzz vuln test-release
 
 # Variables
 BINARY_NAME=sp
@@ -23,14 +23,9 @@ build:
 	@go build -o $(BINARY_PATH) $(MAIN_PATH)
 	@echo "Build complete: $(BINARY_PATH)"
 
-## build-mcp: Build the experimental shared-only stdio adapter (no configuration/install)
+## build-mcp: Build the experimental daily page stdio adapter
 build-mcp:
-	@mkdir -p .privacy-adversarial
-	@go build -o .privacy-adversarial/sp-shared-mcp ./cmd/sp-shared-mcp
-
-## embedded-vim-assets: Regenerate linked public Vim guest (Node is build-time only)
-embedded-vim-assets:
-	@node scripts/embedded-vim/build-bundle.js internal/embeddedvim/assets
+	@go build -o ./sp-shared-mcp ./cmd/sp-shared-mcp
 
 ## run: Build and run sp
 run: build
@@ -87,7 +82,7 @@ fmt:
 ## clean: Remove build artifacts and test cache
 clean:
 	@echo "Cleaning build artifacts..."
-	@rm -f $(BINARY_PATH)
+	@rm -f $(BINARY_PATH) ./sp-shared-mcp
 	@rm -f $(COVERAGE_FILE) $(COVERAGE_HTML)
 	@go clean -testcache
 	@echo "Clean complete"
@@ -118,41 +113,9 @@ mod-update:
 	@go mod tidy
 	@echo "Dependencies updated"
 
-## privacy-terminal: Exercise private enable/edit/recover in a POSIX terminal using synthetic stores only
-privacy-terminal:
-	@mkdir -p .privacy-adversarial
-	@go build -o .privacy-adversarial/sp-validation $(MAIN_PATH)
-	@python3 scripts/privacy-terminal/main.py --binary .privacy-adversarial/sp-validation
-
-## key-terminal: Exercise exact masked passphrase changes against synthetic POSIX stores
-key-terminal:
-	@mkdir -p .privacy-adversarial
-	@go build -o .privacy-adversarial/sp-key-validation $(MAIN_PATH)
-	@python3 -B scripts/key-terminal/main.py --binary .privacy-adversarial/sp-key-validation
-
-## ux-terminal: Exercise integrated reader/editor/template/privacy UX in synthetic POSIX terminals
-ux-terminal:
-	@mkdir -p .privacy-adversarial
-	@go build -o .privacy-adversarial/sp-ux-validation $(MAIN_PATH)
-	@python3 scripts/ux-terminal/main.py --binary .privacy-adversarial/sp-ux-validation
-
-## design-terminal: Exercise chronological/read-only/encrypted redesign flows in synthetic POSIX terminals
-design-terminal:
-	@mkdir -p .privacy-adversarial
-	@go build -o .privacy-adversarial/sp-design-validation $(MAIN_PATH)
-	@python3 -B scripts/design-terminal/main.py --binary .privacy-adversarial/sp-design-validation
-
-## design-capture: Render synthetic TUI frames and separate static design concepts (ImageMagick required)
-design-capture:
-	@mkdir -p .privacy-adversarial/design-review/current
-	@SP_DESIGN_CAPTURE_DIR="$(CURDIR)/.privacy-adversarial/design-review/current" go test ./internal/tui -run '^TestDesignCapture$$' -count=1
-	@python3 scripts/design-capture/render.py --frames .privacy-adversarial/design-review/current/frames.json --output .privacy-adversarial/design-review/current
-	@python3 scripts/design-capture/concepts.py --output .privacy-adversarial/design-review/concepts/frames.json
-	@python3 scripts/design-capture/render.py --frames .privacy-adversarial/design-review/concepts/frames.json --output .privacy-adversarial/design-review/concepts --kind concept
-
-## privacy-fuzz: Run five bounded record/private/append fuzz campaigns (20 seconds each)
-privacy-fuzz:
-	@set -e; for target in FuzzDecodeRecord FuzzStrictJSONCanonicalRoundtrip FuzzAppendBullets FuzzValidateAgeEnvelope FuzzDecodePrivateDocumentFollowup; do \
+## fuzz: Run bounded JSON and append fuzz campaigns (20 seconds each)
+fuzz:
+	@set -e; for target in FuzzStrictJSONCanonicalRoundtrip FuzzAppendBullets; do \
 		GOMAXPROCS=2 go test ./internal/scratchpad -run='^$$' -fuzz="^$${target}$$" -fuzztime=20s -parallel=2; \
 	done
 

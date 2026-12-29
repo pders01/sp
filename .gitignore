@@ -24,7 +24,8 @@ profile.cov
 go.work
 go.work.sum
 
-# Disposable, synthetic privacy attack fixtures and binaries
+/sp-shared-mcp
+# Historical test fixtures
 .privacy-adversarial/
 
 # env file

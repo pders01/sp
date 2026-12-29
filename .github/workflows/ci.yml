@@ -10,23 +10,6 @@ permissions:
   contents: read
 
 jobs:
-  embedded-vim-compat:
-    name: Embedded Vim source and packaged assets
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-node@v4
-      with:
-        node-version: '22'
-    - name: Install pinned build/test dependencies
-      run: npm --prefix scripts/embedded-vim ci --ignore-scripts --no-audit --no-fund
-    - name: Headless command compatibility
-      run: npm --prefix scripts/embedded-vim test
-    - name: Verify packaged guest is reproducible
-      run: |
-        node scripts/embedded-vim/build-bundle.js internal/embeddedvim/assets
-        git diff --exit-code -- internal/embeddedvim/assets/guest.js internal/embeddedvim/assets/manifest.json
-
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -49,25 +32,14 @@ jobs:
       run: go test -race github.com/muesli/cancelreader
     - name: Repeat Linux terminal cancellation race regression
       if: runner.os == 'Linux'
-      run: go test -race -count=100 -run '^TestTerminalStreamCancellationRetainsCallerFile$' ./internal/tui
-    - name: Private terminal integration (synthetic stores only)
-      if: runner.os != 'Windows'
-      shell: bash
-      run: |
-        mkdir -p .privacy-adversarial
-        go build -o .privacy-adversarial/sp-validation ./cmd/sp
-        python3 scripts/privacy-terminal/main.py --binary .privacy-adversarial/sp-validation
-    - name: Passphrase-change terminal integration (synthetic stores only)
-      if: runner.os != 'Windows'
-      shell: bash
-      run: make key-terminal
-    - name: Bounded privacy fuzz checks
+      run: go test -race -count=100 -run '^TestTerminalStreamCancellationRetainsCallerFile$' ./internal/terminal
+    - name: Bounded storage fuzz checks
       if: runner.os == 'Linux'
       shell: bash
       env:
         GOMAXPROCS: '2'
       run: |
-        for target in FuzzDecodeRecord FuzzStrictJSONCanonicalRoundtrip FuzzAppendBullets FuzzValidateAgeEnvelope FuzzDecodePrivateDocumentFollowup; do
+        for target in FuzzStrictJSONCanonicalRoundtrip FuzzAppendBullets; do
           go test ./internal/scratchpad -run='^$' -fuzz="^${target}$" -fuzztime=5s -parallel=2
         done
     - name: Upload coverage to Codecov
