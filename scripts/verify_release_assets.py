@@ -329,7 +329,7 @@ def main(argv=None):
     parser.add_argument("asset_directory", help="explicit local directory containing the five archives")
     parser.add_argument("--manifest", required=True, help="explicit local SHA256 manifest path")
     parser.add_argument("--require-embedded-vim", action="store_true",
-                        help="require all 15 embedded-engine licenses (v0.23+ bundles)")
+                        help="require all 15 embedded-engine licenses (historical Vim bundles)")
     args = parser.parse_args(argv)
     try:
         names = verify(args.asset_directory, args.manifest,

@@ -37,7 +37,6 @@ archives:
       - README.md
       - LICENSE
       - third_party/cancelreader/LICENSE
-      - internal/embeddedvim/assets/licenses/*.txt
       - docs/*.md
 
 checksum:
@@ -61,7 +60,7 @@ brews:
     # Release candidates must not replace the stable tap formula.
     skip_upload: auto
     homepage: "https://github.com/pders01/sp"
-    description: "A daily scratchpad for quick notes and todos"
+    description: "One plaintext page per day for you and your agents"
     license: "MIT"
     test: |
       assert_match version.to_s, shell_output("#{bin}/sp --version")
