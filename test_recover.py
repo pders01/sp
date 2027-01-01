@@ -9,7 +9,9 @@ import unittest
 import uuid
 
 
-SP = Path(sys.argv.pop(1) if len(sys.argv) > 1 else './sp').resolve()
+if len(sys.argv) < 2:
+    raise SystemExit(f'usage: {sys.argv[0]} PATH_TO_SP [unittest options]')
+SP = Path(sys.argv.pop(1)).resolve(strict=True)
 DAY = '2024-02-29'
 OLD, NEW, LIVE = b'original secret\n', b'draft secret\n', b'current secret\n'
 

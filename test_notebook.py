@@ -18,7 +18,9 @@ import unicodedata
 import unittest
 
 
-SP = Path(sys.argv.pop(1) if len(sys.argv) > 1 else './sp').resolve()
+if len(sys.argv) < 2:
+    raise SystemExit(f'usage: {sys.argv[0]} PATH_TO_SP [unittest options]')
+SP = Path(sys.argv.pop(1)).resolve(strict=True)
 EARLY = '2024-01-02'
 LATE = '2024-02-29'
 

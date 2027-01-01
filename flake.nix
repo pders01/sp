@@ -48,7 +48,7 @@
         cp ${./renderer.blood} src/renderer.blood
         cd src
       '';
-      sp = pkgs.runCommandCC "sp-blood" {
+      sp = pkgs.runCommandCC "sp" {
         nativeBuildInputs = [ blood ];
         meta.mainProgram = "sp";
       } ''
@@ -62,7 +62,7 @@
         packages = [ blood pkgs.python3 ];
         BLOOD_OFFLINE = "1";
       };
-      checks.${system}.sp = pkgs.runCommandCC "sp-blood-tests" {
+      checks.${system}.sp = pkgs.runCommandCC "sp-tests" {
         nativeBuildInputs = [ blood pkgs.python3 ];
       } ''
         ${prepare}

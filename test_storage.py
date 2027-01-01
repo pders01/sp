@@ -1,4 +1,4 @@
-"""Run from blood/ with the pinned Blood on PATH. Only disposable synthetic data."""
+"""Run at the repository root with the pinned Blood on PATH. Only disposable synthetic data."""
 
 import fcntl
 import os
@@ -6,7 +6,6 @@ from pathlib import Path
 import shutil
 import stat
 import subprocess
-import sys
 import tempfile
 import unittest
 
@@ -284,10 +283,7 @@ class Storage(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) == 3 and sys.argv[1] == '--build':
-        build(Path(sys.argv[2]))
-    else:
-        with tempfile.TemporaryDirectory() as work:
-            DRIVER = Path(work) / 'driver'
-            build(DRIVER)
-            unittest.main()
+    with tempfile.TemporaryDirectory() as work:
+        DRIVER = Path(work) / 'driver'
+        build(DRIVER)
+        unittest.main()

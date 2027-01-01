@@ -1,40 +1,26 @@
-# One shared page per day
+# Upgrade notes: unreleased Blood candidate
 
-**Breaking change.** SP is a plaintext scratchpad. The editor, calendar,
-notebook, `sp read`, `sp shared`, and the experimental MCP read tool all see
-the same Markdown. Agent updates are editable in place. Any integration that
-previously read just agent contributions will now read human writing too.
-Disable or review those integrations before upgrading.
+This is a source replacement, not an in-place upgrade of an installed
+application. The new `sp` reads date-named Markdown, **not** Go JSON.
+It does not load `config.toml`, run command templates or include an MCP
+server. Both `read` and `shared` return the **whole day**. Review all callers.
 
-The privacy commands, built-in private editor and embedded Vim engine have
-been removed. Set `EDITOR` or `VISUAL` instead and remove `[editor].private`
-from your config. Use `sp recover --list` for retained external editor buffers.
+Before any switch, stop writers and hooks. Archive the entire old store,
+custom roots, destination pages, drafts, editor backups and other state
+outside Git. Verify a separate restore and keep the previous executable
+available offline. Rehearse on disposable copies only.
 
-## Before upgrading
+- **Plaintext v3:** the [offline importer](../README.md#offline-v3-import)
+  copies current content only, never contribution history or configuration.
+  Start with a dry run. Empty, missing and deliberately deleted pages differ.
+- **Older, split or encrypted stores:** stop. Use the compatible previous
+  release with its original configuration to review and recover the material
+  separately. Do not remove privacy markers or expose personal notes to
+  agents to make an import pass.
+- **Unfinished work:** reconcile old editor buffers with the appropriate
+  old tool. Blood [draft review](../README.md#review-a-draft) is not a
+  reader for older recovery formats.
 
-1. Stop older processes and automatic hooks. Back up the entire `~/.sp`
-   directory, including hidden files. Keep the previous binary available.
-2. If you have an encrypted store, **do not remove or edit privacy.json**.
-   Use v0.26.1 with the original store to unlock and recover your material.
-   Keep secrets in a different application. The safest option is to preserve
-   the complete old store separately and start with a fresh directory, copying
-   only reviewed non-sensitive text into new pages. This build cannot open
-   encrypted notes or encrypted recovery files.
-3. If you intentionally want all old notes in plaintext, the previous
-   version's `sp privacy disable` converts them locally. That operation writes
-   **all** personal notes to disk in plaintext. It does not grant agents access
-   through this build. Finish the conversion in the previous version before
-   proceeding. A completed disabled marker can stay in place.
-4. For an old plaintext personal page, review the personal note and agent
-   updates first. Run `sp migrate YYYY-MM-DD --share` only if you intend to
-   make the entire day agent-readable. It writes one format-3 record, personal
-   text first, followed by updates. Repeating the command does not duplicate
-   updates. Agent-only pages are already shared and upgrade on the next save.
-   New dates need no migration.
-
-Old versions cannot read format 3. To roll back, keep any new work separately
-and restore the complete backup with its matching binary. Do not alternate
-versions against a live directory.
-
-Interactive notebook, calendar and draft review require macOS or Linux.
-Windows supports external editing and the noninteractive read/append commands.
+Follow the [verification, cutover and offline rollback guide](blood-transition.md).
+Retire installed Go only after migration and verification. There is no
+automatic reverse conversion.

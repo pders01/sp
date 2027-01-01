@@ -8,8 +8,10 @@ import tempfile
 import unittest
 
 
-SP = Path(sys.argv.pop(1) if len(sys.argv) > 1 else './sp').resolve()
-DOC = Path(__file__).resolve().parents[1] / 'docs' / 'agent-hooks.md'
+if len(sys.argv) < 2:
+    raise SystemExit(f'usage: {sys.argv[0]} PATH_TO_SP [unittest options]')
+SP = Path(sys.argv.pop(1)).resolve(strict=True)
+DOC = Path(__file__).resolve().parent / 'docs' / 'agent-hooks.md'
 DAY = '2024-02-29'
 
 

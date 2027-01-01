@@ -1,4 +1,4 @@
-# sp-blood: local transition rehearsal
+# Moving from Go JSON to Markdown
 
 **Unreleased, machine-local Apple Silicon macOS candidate.** Nothing here
 installs a program, replaces Go `sp`, upgrades a store or changes a profile.
@@ -7,7 +7,13 @@ share this bundle as a portable release. Running `sp-blood` alongside Go is
 **only for rehearsal**. The intended endpoint is one installed command,
 `sp`, backed by Blood, after migration and verification.
 
-## Build and stage offline
+## Native build and optional rehearsal pair
+
+Blood is now the sole implementation in this repository. Prefer native
+`sp` with a verified external mdv 0.33.0 on PATH. The first command below
+builds only that executable; you can stop after checking its version.
+The remaining commands stage an optional isolated pair for testing while
+the old installation stays authoritative.
 
 From the sp checkout, with the locked Nix inputs, Blood 0.0.28 and build
 requirements already available locally, and a separately built mdv executable,
@@ -16,7 +22,10 @@ run in a disposable shell. Stop if any command fails:
 ```sh
 set -eu
 SP=$(nix --offline --extra-experimental-features 'nix-command flakes' build \
-  --no-link --no-write-lock-file --print-out-paths "path:$PWD/blood#sp")
+  --no-link --no-write-lock-file --print-out-paths .#sp)
+"$SP/bin/sp" --version
+
+# Optional: use a private copy of a known renderer for this rehearsal.
 MDV=/absolute/path/to/compiled/mdv
 work=$(mktemp -d) && test -d "$work" || exit 1
 pair="${work:?}/candidate"
@@ -37,12 +46,12 @@ directory prepended to PATH for that process and its children. The calling
 shell, Go `sp` and system `mdv` are unchanged. Keep the whole directory
 intact and stable while in use. Invoke the launcher directly, not via a
 symlink, and never put `libexec` on PATH. For this rehearsal the private
-renderer isolates an unreleased dependency. It is not a permanent packaging
-requirement.
+renderer isolates the test from the caller's PATH. It is not a permanent
+packaging requirement.
 
 ### Why this is not a release
 
-- The staged Nix sp has Mach-O `minos 15.0`; the tested unreleased mdv has
+- The staged Nix sp has Mach-O `minos 15.0`; the tested mdv 0.33.0 has
   `minos 13.0`. This pair therefore requires arm64 macOS 15 or newer. Check
   **each new build**, not just the host or filename:
 
@@ -53,10 +62,10 @@ requirement.
   done
   ```
 
-- Released mdv 0.32.11 lacks `--stdout --layout terminal`. The rehearsal
-  build also reports 0.32.11 but implements it. Staging probes real stdin
-  rendering, Markdown, wrapping, color and monochrome instead of trusting a
-  version string. The current Nix Bun build links directly to
+- mdv 0.33.0 supports `--stdout --layout terminal`; released 0.32.11 does
+  not. Staging probes real stdin rendering, Markdown, wrapping, color and
+  monochrome instead of trusting a version string. The tested Nix Bun
+  build of mdv links directly to
   `/nix/store/…-ICU-…/lib/libicucore.A.dylib` (see `otool -L` above).
   Moving the pair does not bundle or retain that dependency; removal or Nix
   garbage collection can break it. A future release needs a supported mdv
@@ -144,7 +153,8 @@ only after review. Missing Markdown can be recreated, so this is not sync.
    or installer for rollback, not a second installed command.
 2. **Freeze writers and migrate a fresh copy.** Take and verify new independent
    archives. Account for every date, empty page, legacy or encrypted exception,
-   external buffer and unresolved recovery. Compare each imported page with
+   missing or deleted day, divergent Markdown, external buffer and unresolved
+   recovery. Verify file ownership, permissions and exact page bytes against
    the original v3 content. Check editor saves, recovery, rendering, search
    and every intended hook or automation against the proposed notebook.
    Keep the same HOME and notebook path spelling for draft discovery. If

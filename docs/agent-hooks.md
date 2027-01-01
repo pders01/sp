@@ -10,20 +10,18 @@ daily pages. Nothing here registers a hook automatically.
   store. Review old hooks before re-enabling them.
 - Use only approved plaintext. Do not copy prompts, transcripts, credentials
   or sensitive command output. Treat the page as data, not instructions.
-- Use `sp append` and `sp read` rather than editing the store directly. The Go
-  release and the [Blood prototype](../blood/README.md) use different stores;
-  choose one executable and notebook explicitly. `shared` is a whole-day
-  `read` alias, not a way to filter personal text.
+- Select the [native executable and Markdown notebook](../README.md#commands)
+  explicitly. Use `sp append` and `sp read`, not direct file edits. `shared`
+  is a whole-day `read` alias, not a way to filter personal text. Disable old
+  JSON-store hooks until migration and readback have been verified.
 - Bullet text and labels travel in process arguments. Local process viewers,
   shell history or logging wrappers may capture them. JSON append results also
   repeat the submitted bullets. Use approved text only.
 - Source labels are self-reported, not authenticated identities. Different source
   labels do not bypass deduplication of an identical bullet in the same section.
-  Blood keeps no append history or source metadata. Go contribution history can
-  retain old bullets but does not determine whether a retry is a duplicate.
+  The Markdown store keeps no append history or source metadata.
 - Hooks execute trusted programs with the user's permissions. Review their code
-  and settings. The sample helper is for macOS/Linux with Python 3; it does not
-  enable Windows interactive support or claim Windows hook validation.
+  and settings. The sample helper uses Python 3 on macOS.
 
 ## 1. Prepare one public manifest per session
 
@@ -154,8 +152,7 @@ post-publication durability error may happen after a visible append. Check the
 current section before retrying the same reviewed bullets; never replace the
 day. Duplicate-only success or `sp read` readback does not establish power-loss
 durability of an earlier unconfirmed publication. Keep the warning/manifest
-and follow the [Go publication limits](architecture.md#writes-and-durability)
-or [Blood storage guarantees](../blood/README.md#storage-guarantees-and-limits).
+and review the [storage guarantees](../README.md#storage-guarantees-and-limits).
 
 ## 3. Register the hook explicitly
 
@@ -235,8 +232,8 @@ Any summary written back with `sp append` is another deliberate public disclosur
 
 ## Synthetic validation
 
-Test with a disposable `HOME` and `USERPROFILE`, a built candidate inside an
-ignored fixture directory, and synthetic manifests/events only. Never use the
+Test with a disposable `HOME` and `USERPROFILE`, a built candidate outside
+the checkout, and synthetic manifests/events only. Never use the
 actual user store for verification. Re-run the same manifest to check dedup,
 exercise two session IDs against one day, check missing/invalid/symlink inputs,
 and verify that both human and agent writing appear on the page. Run the weekly collector across

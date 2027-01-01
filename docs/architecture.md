@@ -1,41 +1,29 @@
-# One page per date
+# One Markdown page per date
 
-The CLI, notebook, calendar, templates and optional stdio adapter use
-`internal/scratchpad.Manager`. The only editable document is
-`Scratchpad.Content`. Format 3 stores that Markdown in `content`, alongside
-the date, timestamps, applied template IDs and append history. Contribution
-records are historical metadata, not a second source of rendered text.
-Reopening a page never restores a bullet the user deleted.
+`main.blood` dispatches the [CLI](../README.md#commands). The notebook,
+calendar and command-line tools share a directory of date-named Markdown
+files. Empty and missing are distinct. There is no separate agent document,
+history database or background index. The former JSON format is an input to
+the [standalone importer](../README.md#offline-v3-import), not a runtime store.
 
-## Reads
+## Browsing
 
-`GetByDate` returns the page or an unsaved empty value. `ReadShared` is the
-adapter's smaller result type for **the same content**. A missing date, a
-saved empty page and a read error are distinct. Legacy versions are handled
-only at the storage boundary; see [migration](release-notes.md).
-
-`internal/app` loads saved dates into a single `internal/notebook.Index`
-shared by both TUI views. Selecting a date refreshes it from storage.
-Rendering and scrolling do not read files. An external edit loads the latest
-page rather than using the calendar preview. The editor must wait for the user
-to finish editing before it exits.
+`notebook.blood` handles input, view changes and editor handoff. Calendar
+and year views share its selected date and rendered pages. `renderer.blood`
+feeds Markdown to mdv on stdin; `cache.blood` keeps up to five days, keyed
+by date, revision and layout. `find.blood` matches visible rows, whereas
+`search.blood` searches source text, including content hidden by rendering.
 
 ## Writes and durability
 
-- A one-shot edit saves against its loaded revision. An inline edit compares
-  the reviewed Markdown with a fresh load, then saves that revision. A stale
-  edit keeps its temporary file for manual review.
-- Append validates the request, locks, loads, inserts and publishes. Exact
-  duplicate bullets in the target section are ignored. Duplicate-only
-  requests do not rewrite the record. Fenced code is not an insertion target.
-- Templates append selected sections to the current page. Command templates
-  are opt-in and run with the user's permissions, not inside a sandbox.
-- Writers take the legacy store lock and then a date lock. SP stages the
-  replacement in the same directory, syncs the file and renames it. On Unix
-  it then syncs the directory. A failed directory sync is a visible save with
-  uncertain crash durability, not rollback. Other platforms do not guarantee
-  atomic replacement or directory sync. Locks coordinate cooperating writers
-  only; keep backups.
+- `edit.blood` captures the original bytes or absence and opens a private
+  draft. No lock is held during editing. A conflicting save retains the
+  draft. `recover.blood` supports [read-only review](../README.md#review-a-draft).
+- `agent.blood` and `templates.blood` modify the latest page under the same
+  day lock. Deduplication applies to agent bullets, not template copies.
+- `storage.blood` checks the baseline, syncs a private sibling, then publishes
+  by rename or no-clobber link. A cleanup or directory sync failure after
+  publication is not a rollback. Inspect the visible page before retrying.
 
-The experimental `cmd/sp-shared-mcp` adapter uses explicit read and append
-date grants. It cannot grant consent to migrate an older note.
+Locks coordinate cooperating writers only. See the [storage limits](../README.md#storage-guarantees-and-limits)
+and [rollback procedure](blood-transition.md#rollback-after-a-switch).
