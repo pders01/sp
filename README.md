@@ -507,24 +507,37 @@ python3 scripts/migrate_pages.py /path/to/copy/.sp /path/to/copy/.sp/pages --wri
 
 ## Development
 
-The root flake pins Blood 0.0.28. With cached inputs, run:
+The root flake pins Blood 0.0.28. On Apple Silicon macOS 15+ with Nix,
+Make and Python 3, run these from the repository root. Omit
+`NIX='nix --offline'` if Nix needs to fetch the locked inputs.
 
 ```sh
-nix --offline build --no-link --no-write-lock-file .#checks.aarch64-darwin.sp
+make build NIX='nix --offline'   # print the store path; executable in bin/sp
+make check NIX='nix --offline'
 ```
 
-This checks and lints the package, runs Blood tests and exercises the CLI,
-editor, recovery, storage and append workflows against the release build.
-See [architecture](docs/architecture.md) for the module boundaries.
+`make check` builds the flake check explicitly. It checks and lints the
+package, runs Blood tests and exercises CLI, editor, recovery, storage and
+append workflows. The host runs migration, staging, hook and PTY tests.
+CI runs only these checks, without installing sp, uploading or publishing.
+The real-pair rehearsal is separate: with a trusted mdv executable and a
+fresh destination outside the checkout, use:
+
+```sh
+make candidate NIX='nix --offline' MDV=/absolute/path/to/mdv DEST=/absolute/new/pair
+```
+
+This stages and tests a **local** pair, not a distributable archive.
+See [architecture](docs/architecture.md) for module boundaries.
 
 The CLI tests use temporary homes, synthetic files and fake executables.
-Run `test_hook.py` from the checkout: it extracts the example from
+The hook test extracts the example from
 `docs/agent-hooks.md` and runs it against a disposable outbox.
 `test_storage.py` compiles `tests/save.blood.in` and the real storage module
 in a disposable package. It exercises conflicts, competing processes and
 publication failures without shipping a raw write command.
-Run the notebook tests on a host with POSIX pseudo-terminals. They check
+The notebook tests use POSIX pseudo-terminals to check
 navigation, calendar, scroll offsets, resize, editing, template selection,
 display settings, find, search, cache freshness, cancellation, rendering
 failures and terminal restoration. Neither mdv nor a configured editor is
-required.
+required for `make check`.
