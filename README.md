@@ -129,6 +129,11 @@ and the read and append commands, but not the interactive viewers.
 
 ## Development
 
+The [experimental Blood CLI](blood/README.md) builds separately and uses mdv
+to render Markdown pages. The [local transition rehearsal](docs/blood-transition.md)
+uses `sp-blood` alongside Go for testing only. After a separately approved,
+verified migration, Blood will replace Go as `sp`. Nothing switches automatically.
+
 ```sh
 make build
 make test
