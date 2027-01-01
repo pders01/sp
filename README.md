@@ -27,10 +27,24 @@ brew install pders01/sp/sp    # or: brew upgrade sp
 brew test pders01/sp/sp
 ```
 
-The formula uses Homebrew's mdv for rendering, even if another mdv is
-earlier on PATH. If `sp --version` differs from the direct command, check
-`type -a sp` for a local launcher before changing anything.
-The archive also works without Homebrew with a compatible mdv on PATH.
+By default, the formula installs Homebrew's mdv and uses it even if another
+mdv is earlier on PATH. If you manage mdv separately, check that the tap
+lists `--without-mdv` (not available in the original 0.28.0 formula), then
+use this alternative instead of the default install:
+
+```sh
+brew tap pders01/sp
+brew options pders01/sp/sp
+brew install pders01/sp/sp --without-mdv
+```
+
+This installs the same native sp without a renderer wrapper. Interactive
+rendering uses the first `mdv` on PATH. Check it with
+`printf '# Test\n' | mdv --stdout --layout terminal --width 80 --color never -`.
+Reading, searching and editing from the command line do not need mdv.
+
+If `sp --version` differs from the direct command, check `type -a sp` for a
+local launcher before changing anything.
 
 ## Try the native build without installing
 

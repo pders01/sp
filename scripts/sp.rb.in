@@ -9,15 +9,19 @@ class Sp < Formula
 
   depends_on arch: :arm64
   depends_on macos: :sequoia
-  depends_on "pders01/md/mdv"
+  depends_on "pders01/md/mdv" => :recommended
 
   def install
-    renderer = Formula["pders01/md/mdv"].opt_bin
-    (buildpath/"probe.md").write "# Smoke\n"
-    system renderer/"mdv", "--stdout", "--layout", "terminal", "--width", "80",
-                           "--color", "never", "probe.md"
-    libexec.install "sp"
-    (bin/"sp").write_env_script libexec/"sp", PATH: "#{renderer}:$PATH"
+    if build.with? "mdv"
+      renderer = Formula["pders01/md/mdv"].opt_bin
+      (buildpath/"probe.md").write "# Smoke\n"
+      system renderer/"mdv", "--stdout", "--layout", "terminal", "--width", "80",
+                             "--color", "never", "probe.md"
+      libexec.install "sp"
+      (bin/"sp").write_env_script libexec/"sp", PATH: "#{renderer}:$PATH"
+    else
+      bin.install "sp"
+    end
     pkgshare.install "scripts", "docs", "README.md"
   end
 

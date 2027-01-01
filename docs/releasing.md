@@ -31,7 +31,9 @@ not notarized. The package script uses Python 3.12+ and the locked Nix flake.
    Go 0.27.0 formula. If the tap changed, review before changing the guard
    in `scripts/update_homebrew.py`. Maintain the formula in `scripts/sp.rb.in`.
 5. Check the tagged release assets and run the [Homebrew checks](../README.md#homebrew)
-   on a clean host. Do not test a package upgrade on an unarchived notebook.
+   on a clean host. Check both the default renderer and a fresh
+   `--without-mdv` install with an independently managed mdv on PATH.
+   Do not test a package upgrade on an unarchived notebook.
 
 If the tap job fails after publication, correct its prerequisite, then use
 **Actions → Update Homebrew tap → Run workflow** on `main` with the published

@@ -54,8 +54,10 @@ class Release(unittest.TestCase):
         text = self.formula.read_text()
         self.assertIn(f'/v0.28.0/{ARCHIVE}"', text)
         self.assertIn(f'sha256 "{self.digest}"', text)
-        self.assertIn('depends_on "pders01/md/mdv"', text)
+        self.assertIn('depends_on "pders01/md/mdv" => :recommended', text)
+        self.assertIn('if build.with? "mdv"', text)
         self.assertIn('write_env_script', text)
+        self.assertIn('else\n      bin.install "sp"\n    end', text)
         mtime = self.formula.stat().st_mtime_ns
         update('v0.28.0', self.assets, self.formula)
         self.assertEqual(self.formula.stat().st_mtime_ns, mtime)
