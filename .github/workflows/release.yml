@@ -1,0 +1,47 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sp-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'pders01/sp'
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: cachix/install-nix-action@v31
+      - run: make check
+      - name: Build and verify stamped archive
+        run: python3 -B scripts/release.py "$GITHUB_REF_NAME" dist
+      - name: Verify the external Homebrew renderer
+        run: |
+          brew tap pders01/md
+          brew install pders01/md/mdv
+          mdv="$(brew --prefix pders01/md/mdv)/bin/mdv"
+          printf '# Smoke\n' | "$mdv" --stdout --layout terminal --width 80 --color never - |
+            grep -Eq '^[[:space:]]*Smoke[[:space:]]*$'
+      - name: Publish archive and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          options=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then options+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes-file dist/notes.md "${options[@]}" dist/sp_Darwin_arm64.tar.gz dist/checksums.txt
