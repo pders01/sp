@@ -1,0 +1,40 @@
+# Maintained by the sp release workflow. Edit scripts/sp.rb.in in pders01/sp.
+class Sp < Formula
+  desc "One plaintext Markdown page per day for you and your agents"
+  homepage "https://github.com/pders01/sp"
+  url "https://github.com/pders01/sp/releases/download/v@VERSION@/sp_Darwin_arm64.tar.gz"
+  version "@VERSION@"
+  sha256 "@SHA256@"
+  license "MIT"
+
+  depends_on arch: :arm64
+  depends_on macos: :sequoia
+  depends_on "pders01/md/mdv"
+
+  def install
+    renderer = Formula["pders01/md/mdv"].opt_bin
+    (buildpath/"probe.md").write "# Smoke\n"
+    system renderer/"mdv", "--stdout", "--layout", "terminal", "--width", "80",
+                           "--color", "never", "probe.md"
+    libexec.install "sp"
+    (bin/"sp").write_env_script libexec/"sp", PATH: "#{renderer}:$PATH"
+    pkgshare.install "scripts", "docs", "README.md"
+  end
+
+  def caveats
+    <<~EOS
+      sp reads Markdown, not legacy Go JSON. No data was migrated.
+      Back up the entire old notebook before switching writers.
+      See #{pkgshare}/docs/release-notes.md and #{pkgshare}/docs/blood-transition.md.
+      Dry run: python3 "#{pkgshare}/scripts/migrate_pages.py" "$HOME/.sp" "$HOME/.sp/pages" --dry-run
+    EOS
+  end
+
+  test do
+    assert_match "sp #{version} (Blood", shell_output("#{bin}/sp --version")
+    ENV["HOME"] = testpath.to_s
+    ENV["SP_PAGES"] = (testpath/"pages").to_s
+    system bin/"sp", "append", "2024-02-29", "--section", "Test", "--", "Smoke"
+    assert_match "- Smoke", shell_output("#{bin}/sp read 2024-02-29")
+  end
+end

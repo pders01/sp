@@ -45,3 +45,12 @@ jobs:
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then options+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
             --notes-file dist/notes.md "${options[@]}" dist/sp_Darwin_arm64.tar.gz dist/checksums.txt
+
+  homebrew:
+    needs: release
+    if: "!contains(github.ref_name, '-')"
+    uses: ./.github/workflows/homebrew.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets:
+      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}

@@ -1,0 +1,66 @@
+name: Update Homebrew tap
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      HOMEBREW_TAP_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable tag (vX.Y.Z)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sp-homebrew-tap
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.repository == 'pders01/sp' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch published stable assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release view "$RELEASE_TAG" --json tagName,isDraft,isPrerelease |
+            jq -e --arg tag "$RELEASE_TAG" '.tagName == $tag and (.isDraft or .isPrerelease | not)'
+          gh release download "$RELEASE_TAG" --dir assets \
+            --pattern sp_Darwin_arm64.tar.gz --pattern checksums.txt
+          gzip -t assets/sp_Darwin_arm64.tar.gz
+      - uses: actions/checkout@v4
+        with:
+          repository: pders01/homebrew-sp
+          path: tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      - name: Update and validate the formula
+        run: |
+          python3 -B scripts/update_homebrew.py "$RELEASE_TAG" assets tap/Formula/sp.rb
+          ruby -c tap/Formula/sp.rb
+      - name: Push only a changed formula
+        working-directory: tap
+        run: |
+          git add -- Formula/sp.rb
+          if git diff --cached --quiet; then exit 0; fi
+          git diff --cached --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Bump sp to $RELEASE_TAG" -- Formula/sp.rb
+          git push origin "HEAD:$(git branch --show-current)"

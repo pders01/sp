@@ -8,6 +8,7 @@ build: host
 
 check: host
 	$(NIX_BUILD) .#checks.aarch64-darwin.sp
+	python3 -B scripts/test_release.py
 	python3 -B scripts/test_migrate_pages.py
 	python3 -B scripts/test_stage_blood.py
 	@set -e; out=$$($(NIX_BUILD) --print-out-paths .#sp); \
