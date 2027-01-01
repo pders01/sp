@@ -1,4 +1,10 @@
-# Upgrade notes: unreleased Blood candidate
+# Upgrade notes: Blood on Apple Silicon macOS 15+
+
+**Breaking change from Go 0.27.0.** The archive includes the standalone
+migration script and upgrade guide. Homebrew puts these under
+`$(brew --prefix pders01/sp/sp)/share/sp/`. The command needs mdv 0.33.0
+or a compatible later renderer for interactive Markdown. There are no
+Intel, Windows or Linux builds in this release.
 
 This is a source replacement, not an in-place upgrade of an installed
 application. The new `sp` reads date-named Markdown, **not** Go JSON.

@@ -1,6 +1,6 @@
 # Moving from Go JSON to Markdown
 
-**Unreleased, machine-local Apple Silicon macOS candidate.** Nothing here
+**Local rehearsal on Apple Silicon macOS 15+.** Nothing in this rehearsal
 installs a program, replaces Go `sp`, upgrades a store or changes a profile.
 Use trusted local executables and a disposable copy of synthetic data. Do not
 share this bundle as a portable release. Running `sp-blood` alongside Go is
@@ -49,7 +49,7 @@ symlink, and never put `libexec` on PATH. For this rehearsal the private
 renderer isolates the test from the caller's PATH. It is not a permanent
 packaging requirement.
 
-### Why this is not a release
+### Why this private pair is not a release
 
 - The staged Nix sp has Mach-O `minos 15.0`; the tested mdv 0.33.0 has
   `minos 13.0`. This pair therefore requires arm64 macOS 15 or newer. Check
@@ -68,10 +68,9 @@ packaging requirement.
   build of mdv links directly to
   `/nix/store/…-ICU-…/lib/libicucore.A.dylib` (see `otool -L` above).
   Moving the pair does not bundle or retain that dependency; removal or Nix
-  garbage collection can break it. A future release needs a supported mdv
-  build (try stock Bun 1.4.5 separately), new dependency and deployment-target
-  checks, and testing on a clean machine. There is no signing, notarization,
-  redistribution or release claim here.
+  garbage collection can break it. Published sp archives never bundle this trial renderer.
+  The Homebrew formula depends on a separate mdv build and checks layout
+  support. Do not redistribute a private pair or assume notarization.
 - Blood uses Markdown, not Go JSON. No automatic migration, encryption,
   historical contribution records, Go config/command templates, MCP server
   or automatic hooks. The copied MIT license covers sp, not the supplied

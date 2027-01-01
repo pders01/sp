@@ -5,12 +5,32 @@ Run `sp` to edit today, `sp -n` to browse saved days or `sp -c` to open the
 calendar. Choose a different notebook with an absolute `SP_PAGES` path.
 [Commands](#commands) · [Recovery](#review-a-draft) · [Development](#development)
 
-**Unreleased Blood candidate for Apple Silicon macOS 15+.** This repository
+**Blood for Apple Silicon macOS 15+.** This repository
 now builds only the Blood implementation. Changing the source tree does not
 replace an installed Go executable or migrate any data. If you have an older
 store, read the [upgrade notes](docs/release-notes.md) and
 [transition and rollback guide](docs/blood-transition.md) first.
 `read` and `shared` disclose the entire page, including human writing.
+
+## Homebrew
+
+The first stable **Blood** release replaces Go in the existing tap. Check
+`brew info pders01/sp/sp` before installing: **0.27.0 is still Go**.
+Back up legacy data and rehearse the import before upgrading. No install or
+upgrade runs the importer. Once the tap lists the Blood version:
+
+```sh
+brew tap pders01/md
+brew tap pders01/sp
+brew install pders01/sp/sp    # or: brew upgrade sp
+"$(brew --prefix pders01/sp/sp)/bin/sp" --version
+brew test pders01/sp/sp
+```
+
+The formula uses Homebrew's mdv for rendering, even if another mdv is
+earlier on PATH. If `sp --version` differs from the direct command, check
+`type -a sp` for a local launcher before changing anything.
+The archive also works without Homebrew with a compatible mdv on PATH.
 
 ## Try the native build without installing
 
@@ -518,8 +538,9 @@ make check NIX='nix --offline'
 
 `make check` builds the flake check explicitly. It checks and lints the
 package, runs Blood tests and exercises CLI, editor, recovery, storage and
-append workflows. The host runs migration, staging, hook and PTY tests.
-CI runs only these checks, without installing sp, uploading or publishing.
+append workflows. The host runs migration, staging, release, hook and PTY tests.
+Branch and PR checks never publish. A [tagged release](docs/releasing.md)
+is separate.
 The real-pair rehearsal is separate: with a trusted mdv executable and a
 fresh destination outside the checkout, use:
 
