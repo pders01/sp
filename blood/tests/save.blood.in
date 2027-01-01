@@ -1,0 +1,54 @@
+// Compiled only by test_storage.py in a disposable package, never into sp.
+namespace sp
+
+// Exercise the real low-level publication boundary with disposable names.
+// The test supplies an anonymous pipe on stdin for the failed flush.
+priv fn fault_case(root: str, fault: str) -> Save needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = if fault == "sync" { std.os.from_raw(0) }
+        else { std.sys.Fs.open(root, .ReadNonBlockNoFollow)? }
+    defer std.sys.Fs.close_quiet(move dir)
+    if fault == "cleanup" {
+        return published(dir, .Some(std.path.OsPath.from_str("$root/absent/temp")))
+    }
+    let target = "$root/test-target"
+    let expected: Option<std.sys.Stat> = match fault {
+        "rename" => .Some(std.sys.Fs.lstat(target)?),
+        "stale" => .Some(std.sys.Fs.lstat("$root/original")?),
+        "sync" | "link" => .None,
+        _ => fail std.sys.io(.Invalid, "fault"),
+    }
+    publish(dir, target, expected, b"test content")?
+}
+
+priv fn exercise(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc }
+    fails { std.sys.IoError, std.os.Errno } {
+    let .Some(home) = std.sys.Env.var("HOME") else { return 2 }
+    if args.len() != 3 || !std.path.is_abs(home) { return 2 }
+    let root = std.sys.Env.var("SP_PAGES") ?? "$home/.sp/pages"
+    let before: Option<Vec<u8>> = if args[1] == "-" { .None } else { .Some(std.sys.Fs.read(args[1])?) }
+    let after = std.sys.Fs.read(args[2])?
+    let outcome = if std.sys.Env.var("SP_TEST_FAULT") is .Some(fault) {
+        fault_case(root, fault)?
+    } else { checked_save(root, args[0], before, after)? }
+    match outcome {
+        .Conflict => { std.sys.Stdio.write_out("conflict\n")?; 3 },
+        .Unchanged => { std.sys.Stdio.write_out("unchanged\n")?; 0 },
+        .Published { cleanup, sync } => {
+            if cleanup.is_some() { std.sys.Stdio.write_out("published: cleanup failed\n")? }
+            if sync.is_some() { std.sys.Stdio.write_out("published: sync failed\n")? }
+            if cleanup.is_some() || sync.is_some() { return 4 }
+            std.sys.Stdio.write_out("saved\n")?
+            0
+        },
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc } {
+        exercise(std.os.args()) catch {
+            std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln(kind.message()); 1 },
+            std.os.Errno { code } => { std.sys.Stdio.eprintln("errno $code"); 1 },
+        }
+    }
+}
