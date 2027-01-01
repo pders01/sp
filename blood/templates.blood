@@ -1,0 +1,132 @@
+namespace sp
+
+priv const TEMPLATE_LIMIT: u64 = 1024 * 1024
+
+priv struct Template {
+    name: str,
+    revision: std.sys.Stat,
+    marked: bool = false,
+}
+
+priv struct Picker {
+    files: Vec<Template> = [],
+    selected: u64 = 0,
+    count: u64 = 0,
+    notice: str = "",
+    existed: bool = false,
+}
+
+priv struct Sections { text: str, existed: bool }
+
+priv fn template_dir() -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc }
+    fails { std.sys.IoError, std.os.Errno } {
+    let store = ui_store()?
+    let dir = "$store/templates"
+    if store.is_empty() { return "" }
+    if std.sys.Fs.exists("$store/privacy.json")? { fail std.sys.io(.Denied, "legacy privacy marker") }
+    if !std.sys.Fs.exists(dir)? { return "" }
+    let _ = edit_dir(dir, false)?
+    dir
+}
+
+// Snapshot the names, not the contents. Never interpret a template as code.
+priv fn discover_templates() -> Picker needs { std.sys.Env, std.sys.Fs, std.os.Libc }
+    fails { std.sys.IoError, std.os.Errno } {
+    let dir = template_dir()?
+    let picker = Picker {}
+    if dir.is_empty() { return picker }
+    let names: Vec<str> = []
+    for entry in std.sys.Fs.list(dir)? {
+        if entry.name.starts_with(".") || !entry.name.ends_with(".md") { continue }
+        let name = entry.name[0..entry.name.len() - 3]
+        if entry.kind != .File || !valid_label(name, 200) || name.starts_with("#") ||
+            heading_title(name) != name || safe_review(name, false) != name {
+            picker.notice = "Unsafe name or file"
+            continue
+        }
+        names.push(name.clone())
+    }
+    names.sort()
+    for name in names {
+        let revision = std.sys.Fs.lstat("$dir/$name.md")?
+        picker.files.push(Template { name: name.clone(), revision })
+    }
+    picker
+}
+
+priv fn template_text(picker: Picker) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc }
+    fails { std.sys.IoError, std.os.Errno } {
+    let dir = template_dir()?
+    if dir.is_empty() { fail std.sys.io(.NotFound, "templates") }
+    let sections = ""
+    let total: u64 = 0
+    for file in picker.files {
+        if !file.marked { continue }
+        let path = "$dir/${file.name}.md"
+        if std.sys.Fs.lstat(path)? != file.revision { fail std.sys.io(.Invalid, "changed template") }
+        let (bytes, st) = edit_bytes(path, false, TEMPLATE_LIMIT)?
+        total += bytes.len()
+        if st != file.revision || total > 4 * TEMPLATE_LIMIT || !review_text(bytes) {
+            fail std.sys.io(.Invalid, "template")
+        }
+        let body = page_text(bytes)?.trim_bytes { ch => ch == 10 || ch == 13 }
+        if trim_space(body).is_empty() { fail std.sys.io(.Invalid, "empty template") }
+        if !sections.is_empty() { sections.push("\n") }
+        sections.push("## ${file.name}\n\n$body\n")
+    }
+    sections
+}
+
+priv fn add_sections(content: str, sections: str) -> str {
+    let gap = if content.is_empty() || content.ends_with("\n\n") || content.ends_with("\n\r\n") { "" }
+        else if content.ends_with("\n") { "\n" } else { "\n\n" }
+    "$content$gap$sections"
+}
+
+priv fn update_picker(mut picker: Picker, key: Key, space: bool, body: u64) {
+    let count = picker.files.len()
+    if count == 0 { return }
+    picker.notice = ""
+    if key == .PageDown && space {
+        let i = picker.selected
+        picker.files[i].marked = !picker.files[i].marked
+        if picker.files[i].marked { picker.count += 1 } else { picker.count -= 1 }
+    } else if scroll(key, picker.selected, count + body - 1, body) is .Some(next) {
+        picker.selected = next
+    }
+}
+
+priv fn draw_picker(view: Layout, picker: Picker, date: str, calendar: bool)
+    needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let size = picker.files.len()
+    if size == 0 {
+        let message = if picker.notice.is_empty() { "Add .md files to" } else { picker.notice.clone() }
+        draw_rows(view, "Templates", [message, "~/.sp/templates/"], 0, date, "Esc back", .None, calendar)?
+        return
+    }
+    let body = view.height - 4
+    let first = std.num.min(picker.selected.saturating_sub(body / 2), size.saturating_sub(body))
+    let rows: Vec<str> = []
+    for i in first..std.num.min(first + body, size) {
+        let file = picker.files[i]
+        let cursor = if i == picker.selected { "${view.accent}>" } else { " " }
+        let mark = if file.marked { "[x]" } else { "[ ]" }
+        rows.push("$cursor $mark ${snippet(file.name, "", view.width - 6)}")
+    }
+    let title = if view.width >= 24 { "Templates  $date" } else { "Copy $date" }
+    let status = if !picker.notice.is_empty() { picker.notice.clone() }
+        else if view.width >= 50 { "${picker.count} marked   Adds copies, including repeats" }
+        else if view.width >= 44 { "${picker.count} marked   Repeats add copies" }
+        else { "Space mark  Esc back" }
+    let footer = if view.width >= 56 { "j/k move   Space mark   Enter save then edit   Esc back" }
+        else if view.width >= 44 { "Space mark   Enter save then edit   Esc back" }
+        else { "Enter save then edit" }
+    draw_rows(view, title, rows, 0, status, footer, .None, calendar)?
+}
+
+test "template sections leave page bytes intact" {
+    let section = "## Work\n\n    indented  \n"
+    assert add_sections("", section) == section
+    assert add_sections("old  ", section) == "old  \n\n$section"
+    assert add_sections("old\r\n\r\n", section) == "old\r\n\r\n$section"
+}

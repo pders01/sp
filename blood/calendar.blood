@@ -1,0 +1,220 @@
+namespace sp
+
+// A single cursor, not a stack of notebook/calendar sessions. Browsing never
+// changes the underlying notebook selection or inserts unsaved dates.
+priv struct Calendar {
+    root: bool,
+    open: bool,
+    year: bool = false,
+    date: std.time.Date,
+    preferred: std.time.Day,
+    painted: str = "",
+    notice: str = "",
+    failed: Option<PageKey> = .None,
+}
+
+priv fn point(mut month: Calendar, date: std.time.Date) {
+    month.date = date
+    month.preferred = date.day
+    month.notice = ""
+}
+
+priv fn open_calendar(mut month: Calendar, book: Notebook) fails { std.Malformed } {
+    point(mut month, std.time.parse_date(book.days[book.current])?)
+    month.open = true
+    month.year = false
+    month.painted = ""
+}
+
+priv fn first_day(date: std.time.Date) -> std.time.Date {
+    std.time.add_days(date, 1 - date.day.to_i64())
+}
+
+// Preserve the preferred day even when stepping between two short months.
+priv fn shift_month(mut month: Calendar, step: i64) {
+    let next = std.time.add_months(month.date, step)
+    if next.year < 0 || next.year > 9999 { return }
+    let last = std.time.days_in_month(next.year, next.month).to_i64()
+    month.date = std.time.date(next.year, next.month, month.preferred) ??
+        std.time.add_days(first_day(next), last - 1)
+    month.notice = ""
+}
+
+priv fn move_cursor(mut month: Calendar, key: Key) {
+    let date = month.date
+    if key == .First || key == .Last || key == .PageUp || key == .PageDown {
+        let step: i64 = if key == .First || key == .PageUp { -1 } else { 1 }
+        shift_month(mut month, step)
+        return
+    }
+    let offset: i64 = match key {
+        .Earlier => -1,
+        .Later => 1,
+        .Up => -7,
+        .Down => 7,
+        .Top => 1 - date.day.to_i64(),
+        .Bottom => std.time.days_in_month(date.year, date.month).to_i64() - date.day.to_i64(),
+        _ => return,
+    }
+    let next = std.time.add_days(date, offset)
+    if next.year >= 0 && next.year <= 9999 { point(mut month, next) }
+}
+
+priv fn monday_offset(first: std.time.Date) -> u64 {
+    match std.time.weekday(first) {
+        .Mon => 0, .Tue => 1, .Wed => 2, .Thu => 3, .Fri => 4, .Sat => 5, .Sun => 6,
+    }
+}
+
+priv fn marked(book: Notebook, iso: str) -> bool {
+    if book.transient && book.days[book.current] == iso { return false }
+    (try book.days.binary_search(iso)).is_ok()
+}
+
+// Always leave the two digits in the weekday's column. Wide cells have room
+// for explicit symbols; bold, underline and inverse survive even at 20 cells.
+priv fn calendar_cell(view: Layout, stride: u64, label: str, selected: bool, today: bool, saved: bool) -> str {
+    let cell = ""
+    if stride == 5 || stride == 7 { cell.push(if today { "*" } else { " " }) }
+    if stride >= 6 { cell.push(if selected { "[" } else { " " }) }
+    if saved { cell.push(view.accent) }
+    if today { cell.push("\x1b[4m") }
+    if selected { cell.push("\x1b[7m") }
+    cell.push(label)
+    if saved || today || selected { cell.push("\x1b[0m") }
+    if stride >= 6 { cell.push(if selected { "]" } else { " " }) }
+    if stride >= 4 { cell.push(if saved { "●" } else { " " }) }
+    cell
+}
+
+// Only copy the first visible rows. Cache hits need no work, and a cold
+// selection returns its exact key for the terminal loop's idle interval.
+priv fn preview_rows(mut rows: Vec<str>, view: Layout, root: str, book: Notebook,
+                     iso: str, pages: Vec<Page>, failed: Option<PageKey>) -> Option<PageKey>
+    needs { std.sys.Fs } {
+    if !marked(book, iso) {
+        rows.push("\x1b[2mNo page\x1b[0m")
+        return .None
+    }
+    let day = book.days.binary_search(iso) ?? return .None
+    let key = page_key(root, book, day, view.width) catch {
+        std.sys.IoError { .. } => {
+            rows.push("\x1b[2mUnavailable\x1b[0m")
+            return .None
+        },
+    }
+    if key.revision.len == 0 {
+        rows.push("\x1b[2mEmpty page\x1b[0m")
+    } else if cached(pages, key) is .Some(index) {
+        let count = std.num.min(8, view.height - 4 - rows.len())
+        for i in 0..std.num.min(count, pages[index].rows.len()) {
+            rows.push(pages[index].rows[i].clone())
+        }
+    } else if key.revision.len > IDLE_LIMIT {
+        rows.push("\x1b[2mEnter to read\x1b[0m")
+    } else if failed == .Some(key.clone()) {
+        rows.push("\x1b[2mPreview unavailable\x1b[0m")
+    } else {
+        return .Some(move key)
+    }
+    .None
+}
+
+priv fn calendar_status(view: Layout, month: Calendar, book: Notebook, iso: str) -> str {
+    if !month.notice.is_empty() { return "$iso  ${month.notice}" }
+    let text = iso.clone()
+    if marked(book, iso) { text.push(if view.width >= 28 { "  ● saved" } else { " ●" }) }
+    if iso == book.today { text.push(" * today") }
+    text
+}
+
+priv fn draw_calendar(view: Layout, mut month: Calendar, book: Notebook, root: str, pages: Vec<Page>)
+    -> Option<PageKey> needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    let date = month.date
+    let iso = std.time.format_date(date)
+    let title = "${std.time.month_long(date.month)} ${iso[0..4]}"
+    let first = first_day(date)
+    let lead = monday_offset(first)
+    let days = std.time.days_in_month(date.year, date.month).to_u64()
+    let weeks = (lead + days + 6) / 7
+    let visible = std.num.min(weeks, view.height - 5)
+    let cursor = (lead + date.day.to_u64() - 1) / 7
+    let start = std.num.min(cursor.saturating_sub(visible / 2), weeks - visible)
+    let stride = std.num.min(7, (view.width + 1) / 7)
+    let indent = if book.centered { (view.width + 1 - stride * 7) / 2 } else { 0 }
+    let pad = std.text.repeat(" ", indent)
+    let weekdays: Vec<str> = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+    let rows: Vec<str> = []
+    for row in 0..visible + 1 {
+        let line = pad.clone()
+        for col in 0..7 {
+            if col > 0 { line.push(" ") }
+            if row == 0 {
+                line.push(calendar_cell(view, stride, weekdays[col], false, false, false))
+                continue
+            }
+            let index = (start + row - 1) * 7 + col
+            if index < lead || index >= lead + days {
+                line.push(std.text.repeat(" ", stride - 1))
+                continue
+            }
+            let day = std.time.add_days(first, (index - lead).to_i64())
+            let key = std.time.format_date(day)
+            let label = if day.day < 10 { " ${day.day.to_u64()}" } else { key[8..10].clone() }
+            line.push(calendar_cell(view, stride, label, day == date, key == book.today, marked(book, key)))
+        }
+        rows.push(line)
+    }
+    let status = calendar_status(view, month, book, iso)
+    let footer = if view.width >= 72 { "Enter open   e edit   a templates   d date   y year   ? help   q quit" }
+        else if view.width >= 46 { "Enter open   e edit   y year   ? help   q quit" }
+        else if view.width >= 30 { "Enter open   ? help   q quit" } else { "? help  q quit" }
+    let preview: Option<PageKey> = .None
+    if view.height >= 16 {
+        // Reserve all six weeks so the heading never jumps between months.
+        for _ in rows.len()..8 { rows.push("") }
+        rows.push("\x1b[2m$status\x1b[0m")
+        status = ""
+        preview = preview_rows(mut rows, view, root, book, iso, pages, month.failed)
+    }
+    draw_rows(view, title, rows, 0, status, footer, .None, true)?
+    month.painted = iso
+    preview
+}
+
+priv fn calendar_help(view: Layout, book: Notebook) -> Vec<str> {
+    let theme = theme_name(book.theme)
+    [
+        "${view.accent}Calendar\x1b[0m",
+        help_row(view, "h / l or Left / Right", "Previous / next day", "h/l     day"),
+        help_row(view, "j / k or Down / Up", "Next / previous week", "j/k     week"),
+        help_row(view, "H / L or PgUp / PgDn", "Previous / next month", "H/L     month"),
+        help_row(view, "g / G or Home / End", "First / last day", "g/G     first/last"),
+        help_row(view, "y", "Year activity", "y       year"),
+        help_row(view, "Ctrl+P", "Search source lines", "Ctrl+P  search days"),
+        help_row(view, "t / T", "Today", "t/T     today"),
+        help_row(view, "d", "Jump to a date", "d       jump date"),
+        help_row(view, "r", "Refresh saved days", "r       refresh"),
+        help_row(view, "Enter", "Open notebook", "Enter   open day"),
+        help_row(view, "e / i", "Edit and return", "e/i     edit day"),
+        help_row(view, "a", "Add templates", "a       templates"),
+        help_row(view, "Esc", "Go back", "Esc     go back"),
+        help_row(view, "q / Ctrl+C", "Quit", "q       quit"),
+        help_row(view, "Ctrl+T", "Theme: $theme", "Ctrl+T  theme: $theme"),
+        "", "● bold    saved", "* underline  today", "inverse   selected",
+    ]
+}
+
+test "month steps retain preferred day; ordinary movement resets it" {
+    let date = std.time.parse_date("2024-01-31")?
+    let month = Calendar { root: true, open: true, date, preferred: date.day }
+    move_cursor(mut month, .Last)
+    assert std.time.format_date(month.date) == "2024-02-29"
+    move_cursor(mut month, .PageDown)
+    assert std.time.format_date(month.date) == "2024-03-31"
+    move_cursor(mut month, .First)
+    move_cursor(mut month, .Earlier)
+    move_cursor(mut month, .PageUp)
+    assert std.time.format_date(month.date) == "2024-01-28"
+    assert monday_offset(first_day(date)) == 0
+}

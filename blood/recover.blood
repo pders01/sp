@@ -1,0 +1,176 @@
+namespace sp
+
+priv const RECOVER_USAGE: str = "usage: sp recover --list | sp recover YYYY-MM-DD [FULL-UUID]\n"
+priv const REVIEW_LIMIT: u64 = 16 * 1024 * 1024
+
+priv fn recovery_id(id: str) -> bool {
+    let uuid: Option<std.Uuid> = try std.Uuid.parse(id)
+    uuid is .Some(value) && value.text() == id
+}
+
+// Pin the bundle while opening its children. Discovery reads only the locator,
+// never note contents. Check the descriptor and the name again after a read.
+priv fn part(dir: std.os.Fd, path: str, name: str, read: bool, limit: u64) -> Vec<u8>
+    needs { std.os.Libc, std.sys.Fs } fails { std.os.Errno, std.sys.IoError } {
+    let fd = std.os.openat(dir, name, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.o_nofollow(), 0)?
+    defer std.os.close_quiet(move fd)
+    check_owner(fd, name)?
+    let st = std.sys.Fs.stat_fd(fd)?
+    if st.kind != .File || st.nlink != 1 || (st.mode & 0o7077) != 0 || st.len > limit {
+        fail std.sys.io(.Denied, name)
+    }
+    let bytes: Vec<u8> = if read { std.sys.Fs.read_regular_bounded_fd(fd, st.len)?.into_vec() } else { [] }
+    if st != std.sys.Fs.lstat("$path/$name")? { fail std.sys.io(.Invalid, name) }
+    bytes
+}
+
+// Strip terminal and directional controls without hiding line boundaries.
+priv fn safe_review(text: str, multiline: bool) -> str {
+    let result = ""
+    for ch in text.chars() {
+        if ch == 13 { result.push("␍") }
+        else if (ch < 32 && !(multiline && ch == 10)) || (ch >= 127 && ch <= 159) ||
+            (ch >= 0x2028 && ch <= 0x202e) || (ch >= 0x2066 && ch <= 0x2069) { result.push("�") }
+        else { std.text.push_scalar(mut result, ch) }
+    }
+    result
+}
+
+// Never hand diff an editor-controlled pathname. Its only named input is
+// our private snapshot; the other version travels on stdin. Exit 1 = changes.
+priv fn unified(snapshot: str, label: str, bytes: [u8]) -> str
+    needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command("/usr/bin/diff")
+    cmd.args = ["-u", "-L", "original", "-L", label.clone(), snapshot.clone(), "-"]
+    cmd.env = .Some(["LC_ALL=C"])
+    cmd.timeout_ns = 10000000000
+    let child = std.sys.spawn_stdin(cmd)?
+    child.write_all(bytes) catch { error => { child.abort(); fail error } }
+    let out = child.close()?
+    if out.status != (.Code { code: 1 }) || out.timed_out || !out.stdout.starts_with("--- original\n") {
+        fail std.sys.io(.Invalid, "diff")
+    }
+    safe_review(out.stdout, true)
+}
+
+priv fn review_changes(store: str, base: [u8], draft: [u8], current: [u8]) -> str
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process } fails { std.sys.IoError, std.os.Errno } {
+    let changed = !std.bytes.eq(base, draft)
+    let external = !std.bytes.eq(base, current)
+    if !changed && !external { return "No text changes.\n" }
+    let tmp = std.os.temp_dir(store, "review")?
+    let snapshot = "$tmp/original"
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(snapshot), .CreateNew, 0o600)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let result = try {
+        std.sys.Fs.write_all(fd, base)?
+        let changes = if changed { unified(snapshot, "draft", draft)? } else { "draft: identical bytes\n" }
+        if changed && external { changes.push("\n") }
+        if external { changes.push(unified(snapshot, "current", current)?) }
+        else { changes.push("current: identical bytes\n") }
+        changes
+    }
+    if std.sys.Fs.lstat(snapshot)? != std.sys.Fs.stat_fd(fd)? { fail std.sys.io(.Invalid, snapshot) }
+    std.sys.Fs.remove(snapshot)?
+    std.sys.Fs.remove(tmp)?
+    result?
+}
+
+priv fn describe(len: u64) -> str { if len == 0 { "empty" } else { "$len bytes" } }
+
+priv fn review_text(bytes: [u8]) -> bool {
+    std.bytes.is_valid_utf8(bytes) && std.bytes.find_byte(bytes, 0, bytes.len, 0) == bytes.len
+}
+
+priv fn inspect_bundle(root: str, parent: str, name: str, listing: bool) -> str
+    needs { std.sys.Fs, std.os.Libc, std.sys.Env, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.os.Errno } {
+    let date = name[0..10]
+    let id = name[11..]
+    let path = "$parent/$name"
+    let dir = std.os.open(path, std.os.O_RDONLY | std.os.o_directory() | std.os.o_nofollow(), 0)?
+    defer std.os.close_quiet(move dir)
+    check_owner(dir, path)?
+    let st = std.sys.Fs.stat_fd(dir)?
+    if (st.mode & 0o077) != 0 { fail std.sys.io(.Denied, path) }
+    let target = part(dir, path, "target", true, 4096)?
+    let live = "$root/$date.md"
+    if !std.bytes.eq(target, live) {
+        let other: Option<str> = try std.bytes.to_str(target)
+        if other is .Some(value) && std.path.is_abs(value) && value.ends_with("/$date.md") && review_text(target) { return "" }
+        fail std.sys.io(.Invalid, path)
+    }
+    let state = check_store(root, date)?
+    let absent = std.sys.Fs.exists("$path/base.absent")?
+    if absent == std.sys.Fs.exists("$path/base.md")? { fail std.sys.io(.Invalid, path) }
+    let base = part(dir, path, if absent { "base.absent" } else { "base.md" }, !listing, if absent { 0 } else { REVIEW_LIMIT })?
+    let draft = part(dir, path, "$date.md", !listing, REVIEW_LIMIT)?
+    if st != std.sys.Fs.lstat(path)? { fail std.sys.io(.Invalid, path) }
+    let info = "$date $id (may be active)"
+    if listing { return info }
+    let original = if absent { "absent" } else { describe(base.len()) }
+    let current: Vec<u8> = []
+    let status = if absent { "absent" } else { "deleted" }
+    if state is .Saved { revision } {
+        if revision.len > REVIEW_LIMIT { fail std.sys.io(.Invalid, live) }
+        let (bytes, read) = edit_bytes(live, false, REVIEW_LIMIT)?
+        if revision != read { fail std.sys.io(.Invalid, live) }
+        current = move bytes
+        status = describe(current.len())
+    }
+    std.sys.Stdio.write_out("$info\noriginal: $original, draft: ${describe(draft.len())}, current: $status\n\n")?
+    if !review_text(base) || !review_text(draft) || !review_text(current) { fail std.sys.io(.Invalid, "binary input") }
+    let store = std.path.parent(parent) ?? fail std.sys.io(.Invalid, path)
+    std.sys.Stdio.write_out(review_changes(store, base, draft, current)?)?
+    let advice = if status == "deleted" { "Only if you intend to recreate it, use" } else { "Merge manually in a fresh" }
+    std.sys.Stdio.write_out("\nInspect read-only: ${safe_review(path, false)}/$date.md\n$advice sp edit $date. Nothing applied.\n")?
+    info
+}
+
+priv fn recover(path: str, args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.os.Libc, std.sys.Env, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.os.Errno } {
+    let date = args.get_cloned(1) ?? ""
+    let listing = date == "--list"
+    let id = args.get_cloned(2)
+    if args.len() > 3 || (listing && id.is_some()) || (!listing && (try std.time.parse_date(date)).is_err()) ||
+        (id is .Some(value) && !recovery_id(value)) {
+        std.sys.Stdio.eprintln(RECOVER_USAGE)
+        return 2
+    }
+    let home = std.sys.Env.var("HOME") ?? ""
+    if !std.path.is_abs(home) { fail std.sys.io(.Invalid, "HOME") }
+    let _ = edit_dir(std.path.normalize(home), false)?
+    let root = checked_root(path)?
+    if std.sys.Fs.exists(root)? { let _ = edit_dir(root, false)? }
+    if std.sys.Fs.exists("$root/privacy.json")? { fail std.sys.io(.Denied, root) }
+    let parent = drafts_home(root, false)?
+    let matches: Vec<str> = []
+    let bad = false
+    if std.sys.Fs.exists(parent)? {
+        let entries = std.os.list_dir_lossless(parent)?
+        bad = listing && !entries.invalid.is_empty()
+        let names: Vec<str> = []
+        for entry in entries.entries { names.push(entry.name.clone()) }
+        names.sort()
+        for name in names {
+            if !listing && !name.starts_with("$date-") { continue }
+            if id is .Some(value) && name != "$date-$value" { continue }
+            if name.len() != 47 || !std.text.is_ascii(name) || name.byte(10) != '-' ||
+                (try std.time.parse_date(name[0..10])).is_err() || !recovery_id(name[11..]) { bad = true; continue }
+            let result: Option<str> = try inspect_bundle(root, parent, name, true)
+            let .Some(info) = result else { bad = true; continue }
+            if info == "" { continue }
+            if listing { std.sys.Stdio.write_out("$info\n")? }
+            matches.push(name.clone())
+        }
+    }
+    if bad { std.sys.Stdio.eprintln("sp: incomplete, active, unsafe or oversized recovery entry; check private drafts"); return 1 }
+    if listing { return 0 }
+    if matches.is_empty() { std.sys.Stdio.eprintln("sp: no matching draft"); return 1 }
+    if matches.len() != 1 { std.sys.Stdio.eprintln("sp: multiple drafts; choose a full UUID from sp recover --list"); return 2 }
+    let review: Option<str> = try inspect_bundle(root, parent, matches[0], false)
+    if review is .Some(info) && info != "" { return 0 }
+    std.sys.Stdio.eprintln("sp: review failed; check for changes, unsafe files, binary data, size (16 MiB) or diff/cleanup failure")
+    1
+}

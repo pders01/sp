@@ -1,0 +1,169 @@
+namespace sp
+
+// Input arrives one byte at a time, sometimes across several tty reads. Only
+// completed printable UTF-8 reaches the prompt. Backspace removes one grapheme.
+priv struct Query {
+    text: str = "",
+    partial: std.bytes.Bytes = std.bytes.Bytes.new(),
+}
+
+priv fn type_query(mut query: Query, key: Key) {
+    if key == .Backspace {
+        query.partial.clear()
+        if !query.text.is_empty() {
+            let end = std.text.prev_grapheme(query.text, query.text.len())
+            query.text = query.text[0..end].clone()
+        }
+    }
+    let .Text { byte } = key else { return }
+    if byte < 128 || byte >= 192 || query.partial.len() == 4 { query.partial.clear() }
+    query.partial.push_byte(byte)
+    let ch = query.partial.to_str() catch { std.Malformed { .. } => return }
+    query.partial.clear()
+    let scalar = std.text.decode_char(ch, 0).c
+    if scalar < 32 || (scalar >= 127 && scalar <= 159) { return }
+    if query.text.len() + ch.len() <= 256 { query.text.push(ch) }
+}
+
+priv fn query_tail(text: str, width: u64) -> str {
+    let start = text.len()
+    let cells: u64 = 0
+    while start > 0 {
+        let prev = std.text.prev_grapheme(text, start)
+        cells += std.text.grapheme_width(text[prev..start])
+        if cells > width { break }
+        start = prev
+    }
+    text[start..text.len()].clone()
+}
+
+@derive(Copy)
+priv struct Hit {
+    row: u64,
+    start: u64,
+    end: u64,
+}
+
+// The renderer boundary has already rejected everything except text and SGR.
+// Search the text, not escape parameters, without changing its byte offsets.
+priv fn plain_row(row: str) -> str {
+    let plain = ""
+    let from: u64 = 0
+    while (try row.find_from("\x1b", from)) is .Ok(at) {
+        plain.push(row[from..at])
+        from = (row.find_from("m", at) ?? row.len() - 1) + 1
+    }
+    plain.push(row[from..row.len()])
+    plain
+}
+
+// Invert just the active occurrence. Reapply inverse after any inline reset,
+// and restore mdv's exact preceding styles before the rest of the line.
+priv fn highlight(row: str, hit: Hit) -> str {
+    let out = ""
+    let styles = ""
+    let raw: u64 = 0
+    let plain: u64 = 0
+    while raw < row.len() {
+        if row.byte(raw) == 27 {
+            let end = (row.find_from("m", raw) ?? row.len() - 1) + 1
+            styles.push(row[raw..end])
+            out.push(row[raw..end])
+            if plain > hit.start { out.push("\x1b[7m") }
+            raw = end
+            continue
+        }
+        if plain == hit.start { out.push("\x1b[7m") }
+        let size = std.text.scalar_len(row.byte(raw))
+        out.push(row[raw..raw + size])
+        raw += size
+        plain += size
+        if plain == hit.end {
+            out.push("\x1b[0m$styles")
+            out.push(row[raw..row.len()])
+            break
+        }
+    }
+    out
+}
+
+priv struct Find {
+    page: Option<u64> = .None,
+    top: u64 = 0,
+    query: Query = Query {},
+    typing: bool = true,
+    hits: Vec<Hit> = [],
+    selected: u64 = 0,
+}
+
+priv fn find_hits(mut find: Find, rows: Vec<str>) {
+    let needle = std.text.ascii_lower_str(find.query.text)
+    if needle.is_empty() { return }
+    find.hits.clear()
+    find.selected = 0
+    find.typing = false
+    let first = true
+    for i in 0..rows.len() {
+        let line = std.text.ascii_lower_str(plain_row(rows[i]))
+        let from: u64 = 0
+        while (try line.find_from(needle, from)) is .Ok(at) {
+            if first && i >= find.top {
+                find.selected = find.hits.len()
+                first = false
+            }
+            from = at + needle.len()
+            find.hits.push(Hit { row: i, start: at, end: from })
+        }
+    }
+}
+
+priv fn update_find(mut find: Find, key: Key, rows: Vec<str>, body: u64) {
+    if find.typing {
+        if key != .Enter {
+            type_query(mut find.query, key)
+            return
+        }
+        find_hits(mut find, rows)
+    } else if key == .Find {
+        find = Find { page: find.page, top: find.top }
+        return
+    } else if scroll(key, find.top, rows.len(), body) is .Some(next) {
+        find.top = next
+        return
+    } else if !find.hits.is_empty() {
+        let count = find.hits.len()
+        if key == .Next { find.selected = (find.selected + 1) % count }
+        else if key == .Previous { find.selected = (find.selected + count - 1) % count }
+        else { return }
+    }
+    if !find.hits.is_empty() {
+        let row = find.hits[find.selected].row
+        if row < find.top || row >= find.top + body {
+            find.top = std.num.min(row.saturating_sub(body / 2), rows.len().saturating_sub(body))
+        }
+    }
+}
+
+priv fn draw_find(view: Layout, find: Find, date: str, rows: Vec<str>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let top = std.num.min(find.top, rows.len().saturating_sub(view.height - 4))
+    let prompt = if find.typing { "/ ${query_tail(find.query.text, view.width - 3)}_" }
+        else { "/ ${query_tail(find.query.text, view.width - 2)}" }
+    let feedback = if find.typing { "Enter find  Esc back" }
+        else if find.hits.is_empty() { "No matches  Esc back" }
+        else { "${find.selected + 1}/${find.hits.len()}  n/N  Esc" }
+    let status = if feedback.len() <= view.width { feedback } else { "${find.selected + 1}/${find.hits.len()}" }
+    let hit = find.hits.get_cloned(find.selected)
+    draw_rows(view, date_title(date, view.width), rows, top, prompt, status, hit)?
+}
+
+test "find across styling and preserve the original SGR after the match" {
+    let row = "\x1b[34mCaf\x1b[0mé\x1b[32m rest"
+    let find = Find { query: Query { text: "AFé" } }
+    find_hits(mut find, [row.clone()])
+    assert find.hits.len() == 1
+    let marked = highlight(row, find.hits[0])
+    assert safe_rows(marked)
+    assert plain_row(marked) == "Café rest"
+    assert marked.contains("\x1b[7mé")
+    assert marked.ends_with("\x1b[32m rest")
+}

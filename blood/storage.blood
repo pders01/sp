@@ -1,0 +1,210 @@
+namespace sp
+
+@derive(std.Eq)
+priv enum DayState {
+    Saved { revision: std.sys.Stat },
+    Missing,
+    Legacy,
+    Blocked,
+}
+
+// Match even before pages exists. Resolve ancestor aliases only for a
+// possible default store, not every custom root during notebook navigation.
+priv fn legacy_parent(root: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(home) = std.sys.Env.var("HOME") else { return .None }
+    if !std.path.is_abs(home) { return .None }
+    let store = std.path.normalize("$home/.sp")
+    let pages = std.path.normalize(root)
+    if pages == "$store/pages" { return .Some(store) }
+    let folded = std.text.ascii_lower_str(pages)
+    if !folded.ends_with("/pages") { return .None }
+    if folded == std.text.ascii_lower_str("$store/pages") ||
+        std.text.ascii_lower_str(std.sys.Fs.resolve(pages)?) == std.text.ascii_lower_str(std.sys.Fs.resolve("$store/pages")?) {
+        return .Some(store)
+    }
+    .None
+}
+
+// A dangling link is an entry, not a new page. Check for legacy JSON only
+// when Markdown is missing, never read it or create a blank shadow for it.
+priv fn day_state(root: str, date: str) -> DayState
+    needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let path = std.path.join(root, "$date.md")
+    let revision = std.sys.Fs.lstat(path) catch {
+        std.sys.IoError { kind, .. } => {
+            if kind != .NotFound { fail std.sys.io(kind, path) }
+            if std.sys.Fs.exists("$root/$date.json")? { return .Legacy }
+            if legacy_parent(root)? is .Some(store) && std.sys.Fs.exists("$store/$date.json")? { return .Legacy }
+            return .Missing
+        },
+    }
+    if revision.kind != .File { return .Blocked }
+    .Saved { revision }
+}
+
+// Reject '..' rather than changing its meaning across a symlink. Strip
+// trailing '/.' and '/' before lstat so a linked final root stays a link.
+priv fn checked_root(path: str) -> str needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if !std.path.is_abs(path) || path.contains("/../") || path.ends_with("/..") {
+        fail std.sys.io(.Invalid, path)
+    }
+    let root = std.path.normalize(path)
+    if root == "/" { fail std.sys.io(.Invalid, root) }
+    if legacy_parent(root)? is .Some(store) && std.sys.Fs.exists(store)? && std.sys.Fs.lstat(store)?.kind != .Dir {
+        fail std.sys.io(.NotDir, store)
+    }
+    if std.sys.Fs.exists(root)? && std.sys.Fs.lstat(root)?.kind != .Dir {
+        fail std.sys.io(.NotDir, root)
+    }
+    root
+}
+
+// Pre-publication errors fail the call. After publication never report an
+// ordinary failure: even if cleanup or sync fails, the new name is visible.
+priv enum Save {
+    Unchanged,
+    Conflict,
+    Published { cleanup: Option<std.sys.IoError>, sync: Option<std.sys.IoError> },
+}
+
+priv fn check_store(root: str, date: str) -> DayState
+    needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if std.sys.Fs.exists("$root/privacy.json")? ||
+        (legacy_parent(root)? is .Some(store) && std.sys.Fs.exists("$store/privacy.json")?) {
+        fail std.sys.io(.Denied, "legacy privacy marker")
+    }
+    let state = day_state(root, date)?
+    if state == .Legacy || state == .Blocked { fail std.sys.io(.Denied, "$root/$date.md") }
+    state
+}
+
+// SystemFs.sync on an open directory propagates unsupported-sync errors;
+// the convenience sync_dir_os instead accepts EINVAL/ENOTSUP as success.
+priv fn ensure_dir(path: str) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    if std.sys.Fs.exists(path)? { return }
+    std.sys.Fs.create_dir_mode(path, 0o700) catch {
+        std.sys.IoError { kind, .. } => {
+            if kind != .Exists || std.sys.Fs.lstat(path)?.kind != .Dir { fail std.sys.io(kind, path) }
+        },
+    }
+    let parent = std.path.parent(path) ?? fail std.sys.io(.Invalid, path)
+    let fd = std.os.open(parent, std.os.O_RDONLY | std.os.o_directory(), 0)?
+    defer std.os.close_quiet(move fd)
+    std.sys.Fs.sync(fd, .Stable)?
+}
+
+priv fn check_owner(fd: std.os.Fd, path: str) needs { std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    let st = fd.fstat()?
+    if std.os.current_euid() != .Some(std.sys.stat_uid(st)) || (std.sys.stat_mode(st) & 0o022) != 0 {
+        fail std.sys.io(.Denied, path)
+    }
+}
+
+// After link or rename the destination must never be rolled back. Even
+// if unlinking the extra staging name fails, still try the directory flush.
+priv fn published(dir: std.os.Fd, extra: Option<std.path.OsPath>) -> Save needs { std.sys.Fs } {
+    let cleanup: Option<std.sys.IoError> = .None
+    if extra is .Some(tmp) {
+        std.sys.Fs.remove_os(tmp) catch { error => cleanup = .Some(error) }
+    }
+    let sync: Option<std.sys.IoError> = .None
+    std.sys.Fs.sync(dir, .Stable) catch { error => sync = .Some(error) }
+    .Published { cleanup, sync }
+}
+
+priv fn publish(dir: std.os.Fd, path: str, expected: Option<std.sys.Stat>, bytes: [u8]) -> Save
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    let stage = std.sys.AtomicFile.create(path, 0o600)?
+    stage.write_all(bytes) catch {
+        error => { std.sys.AtomicFile.abort(move stage); fail error },
+    }
+    let (tmp, fd) = std.sys.AtomicFile.into_parts(move stage)
+    errdefer { let _ = try std.sys.Fs.remove_os(tmp) }
+    std.sys.Fs.sync(fd, .Stable) catch {
+        error => { std.sys.Fs.close_quiet(move fd); fail error },
+    }
+    std.sys.Fs.close(move fd)?
+    let target = std.path.OsPath.from_str(path)
+    if expected.is_none() {
+        // link is the atomic no-clobber point. Never fall back to rename.
+        std.sys.Fs.link_os(tmp, target) catch {
+            std.sys.IoError { kind, .. } => {
+                if kind != .Exists { fail std.sys.io(kind, path) }
+                std.sys.Fs.remove_os(tmp)?
+                return .Conflict
+            },
+        }
+        return published(dir, .Some(tmp))
+    }
+    // The byte comparison preceded staging. Catch external changes during
+    // write/sync using the same open file's identity, length, mtime and ctime.
+    let now: Option<std.sys.Stat> = try { .Some(std.sys.Fs.lstat(path)?) } catch {
+        std.sys.IoError { kind, .. } => {
+            if kind != .NotFound { fail std.sys.io(kind, path) }
+            .None
+        },
+    }
+    if now != expected {
+        std.sys.Fs.remove_os(tmp)?
+        return .Conflict
+    }
+    std.sys.Fs.rename_os(tmp, target)?
+    published(dir, .None)
+}
+
+// Trusted ancestors and stable directory/sentinel names. Only cooperating
+// writers serialize; an external editor can still race the final rename.
+priv linear struct DayLock { dir: std.os.Fd, guard: std.os.Fd }
+
+priv fn unlock_day(move lock: DayLock) needs { std.os.Libc } {
+    let DayLock { dir, guard } = move lock
+    std.os.close_quiet(move guard)
+    std.os.close_quiet(move dir)
+}
+
+priv fn lock_day(root: str, date: str) -> DayLock
+    needs { std.sys.Fs, std.sys.Env, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    let _ = check_store(root, date)?
+    if !std.sys.Fs.exists(root)? {
+        if legacy_parent(root)? is .Some(store) { ensure_dir(store)? }
+        ensure_dir(root)?
+    }
+    let dir = std.os.open(root, std.os.O_RDONLY | std.os.o_directory() | std.os.o_nofollow(), 0)?
+    errdefer std.os.close_quiet(move dir)
+    check_owner(dir, root)?
+    let sentinel = "$root/.$date.md.lock"
+    let guard = std.os.lock_file_blocking(sentinel)?
+    errdefer std.os.close_quiet(move guard)
+    check_owner(guard, sentinel)?
+    if std.sys.Fs.stat_fd(guard)?.nlink != 1 { fail std.sys.io(.Denied, sentinel) }
+    DayLock { dir: move dir, guard: move guard }
+}
+
+priv fn checked_save(path: str, date: str, baseline: Option<Vec<u8>>, bytes: [u8]) -> Save
+    needs { std.sys.Fs, std.sys.Env, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    if !(try std.time.parse_date(date)).is_ok() { fail std.sys.io(.Invalid, "date") }
+    let root = checked_root(path)?
+    if baseline.is_some() && !std.sys.Fs.exists(root)? {
+        let _ = check_store(root, date)?
+        return .Conflict
+    }
+    let lock = lock_day(root, date)?
+    defer unlock_day(move lock)
+    let target = "$root/$date.md"
+    let current = check_store(root, date)?
+    if current == .Missing {
+        if baseline.is_some() { return .Conflict }
+        return publish(lock.dir, target, .None, bytes)?
+    }
+    let .Some(old) = baseline else { return .Conflict }
+    let fd = std.sys.Fs.open(target, .ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let st = std.sys.Fs.stat_fd(fd)?
+    if st.kind != .File || st.nlink != 1 { fail std.sys.io(.Denied, target) }
+    check_owner(fd, target)?
+    if st.len != old.len() { return .Conflict }
+    let content = std.sys.Fs.read_regular_bounded_fd(fd, old.len())?
+    if !std.bytes.eq(content.view_of(), old) { return .Conflict }
+    if std.bytes.eq(bytes, old) { return .Unchanged }
+    publish(lock.dir, target, .Some(st), bytes)?
+}

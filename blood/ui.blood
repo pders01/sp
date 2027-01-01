@@ -1,0 +1,51 @@
+namespace sp
+
+// Notebook-only files. No directory creation, config registry or shell.
+priv fn ui_store() -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc }
+    fails { std.sys.IoError, std.os.Errno } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if !std.path.is_abs(home) { return "" }
+    let store = std.path.join(std.sys.Fs.resolve(home)?, ".sp")
+    if !std.sys.Fs.exists(store)? { return "" }
+    let _ = edit_dir(store, false)?
+    store
+}
+
+priv struct Settings {
+    align: Option<str> = .None,
+    theme: Option<str> = .None,
+}
+
+priv fn parse_ui(text: str) -> Settings fails { std.sys.IoError } {
+    let ui = Settings {}
+    for raw in std.text.lines_views(text) {
+        let line = raw.trim()
+        if line.is_empty() || line.starts_with("#") { continue }
+        let pair = line.split_once("=") ?? fail std.sys.io(.Invalid, "ui.conf")
+        let value = pair.after.trim()
+        match pair.before.trim() {
+            "align" if ui.align.is_none() && (value == "left" || value == "center") => ui.align = .Some(value),
+            "theme" if ui.theme.is_none() && (value == "auto" || value == "light" || value == "dark") => ui.theme = .Some(value),
+            _ => fail std.sys.io(.Invalid, "ui.conf"),
+        }
+    }
+    ui
+}
+
+priv fn load_ui() -> Settings needs { std.sys.Env, std.sys.Fs, std.os.Libc }
+    fails { std.sys.IoError, std.os.Errno } {
+    let store = ui_store()?
+    let path = "$store/ui.conf"
+    if store.is_empty() || !std.sys.Fs.exists(path)? { return Settings {} }
+    let (bytes, _) = edit_bytes(path, false, 16 * 1024)?
+    parse_ui(page_text(bytes)?)?
+}
+
+test "ui settings are literal, unique and optional" {
+    let ui = parse_ui(" # demo\r\n align = center \ntheme=dark\n")?
+    assert ui.align == .Some("center") && ui.theme == .Some("dark")
+    assert parse_ui("")?.align.is_none()
+    for invalid in ["theme=auto\ntheme=dark", "align=right", "unknown=true", "theme=$$TERM"] {
+        assert (try parse_ui(invalid)).is_err()
+    }
+}

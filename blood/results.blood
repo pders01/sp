@@ -1,0 +1,148 @@
+namespace sp
+
+// A search owns its result selection, not the notebook's date or scroll map.
+// Keep the original day and row until the user leaves the result list.
+priv struct Search {
+    origin: str = "",
+    calendar: Option<Calendar> = .None,
+    original_top: u64 = 0,
+    query: Query = Query {},
+    typing: bool = true,
+    hits: Vec<ResultLine> = [],
+    selected: u64 = 0,
+    error: str = "",
+}
+
+priv fn start_search(mut search: Search, book: Notebook) {
+    if search.origin.is_empty() {
+        search.origin = book.days[book.current].clone()
+        search.original_top = book.offsets.lookup(search.origin) ?? 0
+    }
+    search.query = Query {}
+    search.typing = true
+    search.error = ""
+    search.hits.clear()
+    search.selected = 0
+}
+
+priv fn close_search(mut search: Search, mut book: Notebook, mut month: Calendar) {
+    if move search.calendar.take() is .Some(previous) {
+        month = move previous
+        month.painted = ""
+    }
+    select_date(mut book, search.origin)
+    book.offsets.insert(search.origin.clone(), search.original_top)
+    search = Search {}
+}
+
+// A deliberate Enter scans once. Moving through results only reads the snapshot.
+priv fn update_search(mut search: Search, root: str, key: Key, body: u64) -> Option<str>
+    needs { std.sys.Fs } {
+    if search.typing {
+        if key != .Enter {
+            type_query(mut search.query, key)
+            return .None
+        }
+        if search.query.text.trim().is_empty() { return .None }
+        search.typing = false
+        search.hits = search_pages(root, search.query.text, .None) catch {
+            std.sys.IoError { .. } => {
+                search.error = "Cannot read pages"
+                []
+            },
+        }
+    } else if !search.hits.is_empty() {
+        if key == .Enter { return .Some(search.hits[search.selected].date.clone()) }
+        // Treat each result as one row. Allow page, home and end keys as well.
+        let count = search.hits.len()
+        if scroll(key, search.selected, count + body - 1, body) is .Some(next) {
+            search.selected = next
+        }
+    }
+    .None
+}
+
+// Keep short lines intact. On longer ones, reserve cells for the match and
+// ellipses, then prefer whole words without cutting into the match itself.
+priv fn snippet(line: str, needle: str, width: u64) -> str {
+    if std.text.str_width(line) <= width { return line.clone() }
+    let at = std.text.ascii_lower_str(line).find(needle) ?? 0
+    let match_width = std.text.str_width(needle)
+    let start: u64 = 0
+    if std.text.str_width(line[0..at]) + match_width >= width {
+        let before = std.num.min(width / 3, width.saturating_sub(match_width + 2))
+        let spare = (width - 1).saturating_sub(std.text.str_width(line[at..line.len()]))
+        let context = query_tail(line[0..at], std.num.max(before, spare))
+        start = at - context.len()
+        if start > 0 && line.byte(start - 1) != ' ' {
+            if (try context.find(" ")) is .Ok(space) { start += space + 1 }
+        }
+    }
+    let prefix = if start > 0 { "…" } else { "" }
+    let end = start
+    let cells = std.text.str_width(prefix)
+    while end < line.len() {
+        let next = std.text.next_grapheme(line, end)
+        cells += std.text.grapheme_width(line[end..next])
+        if cells > width || (cells == width && next < line.len()) { break }
+        end = next
+    }
+    if end == line.len() { return "$prefix${line[start..end]}" }
+    if line.byte(end) != ' ' {
+        if (try line[start..end].rfind(" ")) is .Ok(space) && start + space >= at + needle.len() {
+            end = start + space
+        }
+    }
+    "$prefix${line[start..end].trim_end()}…"
+}
+
+test "result snippets preserve fitting lines and mark only real clipping" {
+    let line = "Remember to stop at the harbour café."
+    assert snippet(line, "café", 57) == line
+    assert snippet(line, "café", std.text.str_width(line)) == line
+    assert snippet(line, "café", 17) == "…harbour café."
+    assert snippet(line, "stop", 20) == "Remember to stop at…"
+    assert snippet("海辺の港で一休み", "港", 18) == "海辺の港で一休み"
+    let middle = snippet("start of a long sentence about ships in the harbour", "about", 20)
+    assert middle.starts_with("…") && middle.ends_with("…")
+    assert middle.contains("about ships")
+    assert std.text.str_width(middle) <= 20
+}
+
+priv fn draw_search(view: Layout, search: Search) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let rows: Vec<str> = []
+    let status = ""
+    let footer = "Enter open  Esc back"
+    if search.typing {
+        rows.push("Search source lines")
+        rows.push("> ${query_tail(search.query.text, view.width - 3)}_")
+        footer = "Enter find  Esc back"
+    } else if search.hits.is_empty() {
+        rows.push(if search.error.is_empty() { "No matches" } else { search.error.clone() })
+        status = query_tail(search.query.text, view.width)
+        footer = "Ctrl+P new  Esc back"
+    } else {
+        let count = search.hits.len()
+        let compact = view.width < 36
+        let body = if compact { (view.height - 4) / 2 } else { view.height - 4 }
+        let first = std.num.min(search.selected.saturating_sub(body / 2), count.saturating_sub(body))
+        let needle = std.text.ascii_lower_str(search.query.text)
+        for i in first..std.num.min(first + body, count) {
+            let hit = search.hits[i]
+            let label = "${hit.date}:${hit.line}"
+            let gap = if compact { "" } else { " " }
+            let prefix = if i == search.selected { "${view.accent}>$gap$label\x1b[0m" } else { " $gap$label" }
+            if compact {
+                rows.push(prefix)
+                rows.push(snippet(hit.text, needle, view.width))
+            } else {
+                let text = snippet(hit.text, needle, view.width - label.len() - 3)
+                rows.push("$prefix $text")
+            }
+        }
+        let position = "${search.selected + 1}/$count"
+        status = "$position  ${query_tail(search.query.text, view.width.saturating_sub(position.len() + 2))}"
+        if view.width >= 50 { footer = "Up/Down select   Enter open day   Esc back" }
+    }
+    draw_rows(view, "Notebook search", rows, 0, status, footer)?
+}

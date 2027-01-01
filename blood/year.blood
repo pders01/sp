@@ -1,0 +1,127 @@
+namespace sp
+
+priv fn move_year(mut month: Calendar, key: Key) {
+    let step: i64 = match key {
+        .Earlier | .Up => -1,
+        .Later | .Down => 1,
+        .First | .PageUp => -12,
+        .Last | .PageDown => 12,
+        .Top => 1 - month.date.month.to_i64(),
+        .Bottom => 12 - month.date.month.to_i64(),
+        _ => return,
+    }
+    shift_month(mut month, step)
+}
+
+priv struct Activity {
+    marks: Vec<bool>,
+    counts: Vec<u64>,
+    total: u64 = 0,
+}
+
+// The index is already sorted and validated. Visit just this year's dates,
+// never opening files, probing revisions, or counting the temporary selection.
+priv fn year_activity(book: Notebook, year: str) -> Activity {
+    let activity = Activity { marks: Vec.filled(12 * 31, false), counts: Vec.filled(12, 0) }
+    let days: [str] = book.days
+    let first = std.slice.partition_point(days, { date => date < year })
+    for i in first..days.len {
+        if !days[i].starts_with(year) { break }
+        if book.transient && i == book.current { continue }
+        let date = std.time.parse_date(days[i]) catch { std.Malformed { .. } => continue }
+        let slot = date.month.to_u64() - 1
+        activity.marks[slot * 31 + date.day.to_u64() - 1] = true
+        activity.counts[slot] += 1
+        activity.total += 1
+    }
+    activity
+}
+
+priv fn draw_year(view: Layout, month: Calendar, book: Notebook) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let iso = std.time.format_date(month.date)
+    let year = iso[0..4].clone()
+    let activity = year_activity(book, year)
+    let focus = month.date.month.to_u64() - 1
+    let visible = std.num.min(12, view.height - 5)
+    let top = std.num.min(focus.saturating_sub(visible / 2), 12 - visible)
+
+    // Keep a single cell per date. Drop gaps before shortening the ruler.
+    let stride: u64 = if view.width >= 70 { 2 } else { 1 }
+    let left = if stride == 2 { std.num.min(14, view.width - 64) }
+        else if view.width >= 48 { (view.width - 24) / 2 } else { 6 }
+    let span = std.num.min(31, view.width - left - 3)
+    let start = std.num.min((month.date.day.to_u64() - 1).saturating_sub(span / 2), 31 - span)
+    let right = view.width - left - (span - 1) * stride - 1
+    let heading = if left >= 7 { " Month" } else { " Mon" }
+    for i in 0..span {
+        let n = start + i + 1
+        if i == 0 || i + 1 == span || (span == 31 && n % 5 == 0 && n < 30) {
+            let label = "$n"
+            heading.push(std.text.repeat(" ", left + i * stride + 1 - heading.len() - label.len()))
+            heading.push(label)
+        }
+    }
+    let count_label = if right >= 5 { "Days" } else { "#" }
+    heading.push(std.text.repeat(" ", right - count_label.len()))
+    let rows: Vec<str> = ["\x1b[2m$heading$count_label\x1b[0m"]
+    if view.height >= 18 { rows.push("") }
+    for slot in top..top + visible {
+        if view.height >= 21 && slot > 0 && slot % 3 == 0 { rows.push("") }
+        let date = std.time.add_months(first_day(month.date), slot.to_i64() - focus.to_i64())
+        let length = std.time.days_in_month(date.year, date.month).to_u64()
+        let name = if left >= 12 { std.time.month_long(date.month) } else { std.time.month_short(date.month) }
+        let line = if slot == focus { "[${view.accent}\x1b[7m$name\x1b[0m]" } else { " $name " }
+        line.push(if std.time.format_date(date)[0..7] == book.today[0..7] { "*" } else { " " })
+        line.push(std.text.repeat(" ", left - name.len() - 3))
+        for day in start..start + span {
+            if stride == 2 && day > start { line.push(" ") }
+            if day >= length { line.push(" ") }
+            else if activity.marks[slot * 31 + day] { line.push("${view.accent}●\x1b[0m") }
+            else { line.push("\x1b[2m·\x1b[0m") }
+        }
+        let count = "${activity.counts[slot]}"
+        line.push(std.text.repeat(" ", right - count.len()))
+        line.push(count)
+        rows.push(line)
+    }
+    let title = "$year  ${activity.total} saved"
+    let status = "\x1b[2m${calendar_status(view, month, book, iso)}\x1b[0m"
+    if view.height >= 22 {
+        for _ in rows.len()..view.height - 5 { rows.push("") }
+        rows.push(status)
+        status = ""
+    }
+    let footer = if view.width >= 76 { "Enter month   j/k move   d date   H/L year   Ctrl+P search   ? help   q quit" }
+        else if view.width >= 46 { "Enter month   Ctrl+P search   ? help   q quit" }
+        else if view.width >= 30 { "Enter month   ? help   q quit" } else { "? help  q quit" }
+    draw_rows(view, title, rows, 0, status, footer, .None, true)?
+}
+
+priv fn year_help(view: Layout, book: Notebook) -> Vec<str> {
+    let theme = theme_name(book.theme)
+    [
+        "${view.accent}Year activity\x1b[0m",
+        help_row(view, "h / l or Left / Right", "Previous / next month", "h/l     month"),
+        help_row(view, "j / k or Down / Up", "Next / previous month", "j/k     month"),
+        help_row(view, "H / L or PgUp / PgDn", "Previous / next year", "H/L     year"),
+        help_row(view, "g / G or Home / End", "January / December", "g/G     Jan/Dec"),
+        help_row(view, "Enter / y / Esc", "Show selected month", "Enter/y/Esc  month"),
+        help_row(view, "Ctrl+P", "Search source lines", "Ctrl+P  search days"),
+        help_row(view, "t / T", "Today", "t/T     today"),
+        help_row(view, "d", "Jump to a date", "d       jump date"),
+        help_row(view, "r", "Refresh saved days", "r       refresh"),
+        help_row(view, "q / Ctrl+C", "Quit", "q       quit"),
+        help_row(view, "Ctrl+T", "Theme: $theme", "Ctrl+T  theme: $theme"),
+        "", "● saved   · empty", "* current month",
+    ]
+}
+
+test "year activity counts month ends, leap day and regular days only" {
+    let book = Notebook { days: ["2023-12-31", "2024-01-31", "2024-02-29", "2024-05-01", "2024-05-02", "2024-12-31", "2025-01-01"], current: 1, transient: true, today: "2024-05-01", mono: true, centered: false }
+    let activity = year_activity(book, "2024")
+    assert activity.total == 4
+    assert activity.counts[0] == 0
+    assert activity.marks[31 + 28]
+    assert activity.marks[4 * 31] && activity.marks[4 * 31 + 1]
+    assert activity.marks[11 * 31 + 30]
+}

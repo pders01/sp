@@ -1,0 +1,225 @@
+namespace sp
+
+// A fresh directory per edit keeps concurrent editors and their backups
+// separate. The baseline and target stay beside the editable file for review.
+priv struct Draft {
+    dir: str,
+    file: str,
+    live: str,
+    base: str,
+    identity: std.sys.Stat,
+    original: std.sys.Stat,
+    locator: std.sys.Stat,
+}
+
+priv fn edit_dir(path: str, private: bool) -> std.sys.Stat
+    needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    let fd = std.os.open(path, std.os.O_RDONLY | std.os.o_directory() | std.os.o_nofollow(), 0)?
+    defer std.os.close_quiet(move fd)
+    check_owner(fd, path)?
+    let st = std.sys.Fs.stat_fd(fd)?
+    if private && (st.mode & 0o077) != 0 { fail std.sys.io(.Denied, path) }
+    st
+}
+
+priv fn check_draft_overlap(root: str, drafts: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    // Compare resolved parents too, even for a not-yet-created custom root.
+    let pages = std.text.ascii_lower_str(std.sys.Fs.resolve(root)?)
+    let local = std.text.ascii_lower_str(drafts)
+    if pages == local || pages.starts_with("$local/") || local.starts_with("$pages/") {
+        fail std.sys.io(.Invalid, "SP_PAGES overlaps private drafts")
+    }
+}
+
+priv fn drafts_home(root: str, create: bool) -> str needs { std.sys.Fs, std.sys.Env, std.os.Libc }
+    fails { std.sys.IoError, std.os.Errno } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if !std.path.is_abs(home) { fail std.sys.io(.Invalid, "absolute HOME required for private drafts") }
+    let store = std.path.join(std.sys.Fs.resolve(home)?, ".sp")
+    let drafts = "$store/drafts"
+    check_draft_overlap(root, drafts)?
+    if create { ensure_dir(store)? }
+    else if !std.sys.Fs.exists(store)? { return drafts }
+    let _ = edit_dir(store, false)?
+    if std.sys.Fs.exists("$store/privacy.json")? { fail std.sys.io(.Denied, "legacy privacy marker") }
+    if create { ensure_dir(drafts)? }
+    else if !std.sys.Fs.exists(drafts)? { return drafts }
+    let _ = edit_dir(drafts, true)?
+    drafts
+}
+
+priv fn private_file(path: str, bytes: [u8]) -> std.sys.Stat needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 0o600)?
+    try {
+        std.sys.Fs.write_all(fd, bytes)?
+        std.sys.Fs.sync(fd, .Stable)?
+    } catch { error => { std.sys.Fs.close_quiet(move fd); fail error } }
+    std.sys.Fs.close(move fd)?
+    std.sys.Fs.lstat(path)?
+}
+
+priv fn begin_edit(root: str, date: str, before: Option<Vec<u8>>) -> Draft
+    needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    let parent = drafts_home(root, true)?
+    let dir = "$parent/$date-${std.Uuid.v4()?.text()}"
+    std.sys.Fs.create_dir_mode(dir, 0o700)?
+    let live = "$root/$date.md"
+    let file = "$dir/$date.md"
+    let base = if before.is_some() { "$dir/base.md" } else { "$dir/base.absent" }
+    let locator = private_file("$dir/target", live)?
+    let original = if before is .Some(bytes) {
+        let st = private_file(base, bytes)?
+        let _ = private_file(file, bytes)?
+        st
+    } else { private_file(base, b"")? }
+    let identity = edit_dir(dir, true)?
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(dir))?
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(parent))?
+    Draft { dir, file, live, base, identity, original, locator }
+}
+
+// Read one descriptor. An editor may atomically replace its draft, but may
+// not redirect it to a symlink, hard link, special file or another owner.
+priv fn edit_bytes(path: str, draft: bool, limit: u64) -> (Vec<u8>, std.sys.Stat) needs { std.sys.Fs, std.os.Libc }
+    fails { std.sys.IoError, std.os.Errno } {
+    let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let st = std.sys.Fs.stat_fd(fd)?
+    if st.kind != .File || st.nlink != 1 || std.os.current_euid() != .Some(std.sys.stat_uid(fd.fstat()?)) {
+        fail std.sys.io(.Denied, path)
+    }
+    if draft {
+        if (st.mode & 0o7777) != 0o600 { std.os.fchmod(fd.borrow().raw_fd(), 0o600)? }
+        std.sys.Fs.sync(fd, .Stable)?
+    } else { check_owner(fd, path)? }
+    let revision = std.sys.Fs.stat_fd(fd)?
+    if revision.len > limit { fail std.sys.io(.Invalid, path) }
+    let data = std.sys.Fs.read_regular_bounded_fd(fd, revision.len)?
+    if std.sys.Fs.lstat(path)? != revision { fail std.sys.io(.Invalid, "file changed during read") }
+    (std.bytes.Bytes.into_vec(move data), revision)
+}
+
+priv fn check_bundle(draft: Draft) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    let parent = std.path.parent(draft.dir) ?? fail std.sys.io(.Invalid, draft.dir)
+    let store = std.path.parent(parent) ?? fail std.sys.io(.Invalid, parent)
+    let _ = edit_dir(store, false)?
+    let _ = edit_dir(parent, true)?
+    let current = edit_dir(draft.dir, true)?
+    if current.file_id().is_none() || current.file_id() != draft.identity.file_id() ||
+        std.sys.Fs.lstat(draft.base)? != draft.original || std.sys.Fs.lstat("${draft.dir}/target")? != draft.locator {
+        fail std.sys.io(.Denied, "draft directory or baseline changed")
+    }
+    if std.sys.Fs.exists("$store/privacy.json")? { fail std.sys.io(.Denied, "legacy privacy marker") }
+}
+
+// No recursive deletion. A late save, backup or unexpected entry keeps the
+// bundle for inspection rather than letting cleanup destroy unrelated work.
+priv fn clean_edit(draft: Draft, revision: Option<std.sys.Stat>)
+    needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    check_bundle(draft)?
+    for entry in std.sys.Fs.list(draft.dir)? {
+        let path = "${draft.dir}/${entry.name}"
+        if path != draft.base && path != "${draft.dir}/target" && path != draft.file {
+            fail std.sys.io(.NotEmpty, draft.dir)
+        }
+    }
+    if revision is .Some(st) {
+        if std.sys.Fs.lstat(draft.file)? != st { fail std.sys.io(.Invalid, draft.file) }
+        std.sys.Fs.remove(draft.file)?
+    } else if std.sys.Fs.exists(draft.file)? { fail std.sys.io(.Exists, draft.file) }
+    std.sys.Fs.remove(draft.base)?
+    std.sys.Fs.remove("${draft.dir}/target")?
+    std.sys.Fs.remove(draft.dir)?
+}
+
+priv fn report_edit(draft: Draft, reason: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("sp: $reason")
+    std.sys.Stdio.eprintln("  draft: ${safe_line(draft.file)}")
+    std.sys.Stdio.eprintln("  original: ${safe_line(draft.base)}")
+    std.sys.Stdio.eprintln("  live: ${safe_line(draft.live)}")
+}
+
+priv fn finish_edit(draft: Draft, root: str, date: str, before: Option<Vec<u8>>, code: u8) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    check_bundle(draft)?
+    let saved = false
+    let revision: Option<std.sys.Stat> = .None
+    if std.sys.Fs.exists(draft.file)? {
+        let (bytes, read_revision) = edit_bytes(draft.file, true, std.sys.MAX_FILE_LEN)?
+        revision = .Some(read_revision)
+        // The editor may have replaced the entry via rename.
+        std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(draft.dir))?
+        let changed = if before is .Some(old) { !std.bytes.eq(old, bytes) } else { true }
+        if changed {
+            if code != 0 {
+                report_edit(draft, "editor exited $code; not saved, keep the draft for review")
+                return code
+            }
+            match checked_save(root, date, before, bytes)? {
+                .Conflict => {
+                    report_edit(draft, "conflict: live page changed. Compare all versions; merge in a fresh sp edit $date.")
+                    return 3
+                },
+                .Published { cleanup, sync } => {
+                    saved = true
+                    if cleanup.is_some() || sync.is_some() {
+                        if cleanup.is_some() { std.sys.Stdio.eprintln("sp: staging cleanup failed") }
+                        if sync.is_some() { std.sys.Stdio.eprintln("sp: directory flush failed; durability uncertain") }
+                        report_edit(draft, "published; inspect the live page before retrying")
+                        return 4
+                    }
+                },
+                .Unchanged => {},
+            }
+        }
+    } else if before.is_some() {
+        report_edit(draft, "editor removed the draft; live page not deleted")
+        return if code == 0 { 1 } else { code }
+    }
+    if code != 0 { std.sys.Stdio.eprintln("sp: editor exited $code; no changes saved") }
+    clean_edit(draft, revision) catch {
+        _ => {
+            let result = if saved { "page saved" } else { "draft unchanged; no page written" }
+            std.sys.Stdio.eprintln("sp: $result; inspect remaining editor files in ${safe_line(draft.dir)}")
+            if code == 0 { return 4 }
+        },
+    }
+    code
+}
+
+priv fn edit_page(path: str, date: str) -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Random, std.os.Libc }
+    fails { std.sys.IoError, std.os.Errno } {
+    let root = checked_root(path)?
+    let state = check_store(root, date)?
+    if std.sys.Fs.exists(root)? { let _ = edit_dir(root, false)? }
+    let before: Option<Vec<u8>> = if state == .Missing { .None }
+        else {
+            let (bytes, _) = edit_bytes("$root/$date.md", false, std.sys.MAX_FILE_LEN)?
+            .Some(move bytes)
+        }
+    let .Some(editor) = std.sys.which(editor_program(), .BinaryOnly) else {
+        std.sys.Stdio.eprintln("sp: editor executable not found")
+        return 127
+    }
+    let draft = begin_edit(root, date, before)?
+    let cmd = std.sys.command(editor)
+    cmd.args = [draft.file.clone()]
+    let code = try {
+        let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+            stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true,
+        })?
+        match std.sys.IoChild.wait(move child)? { .Code { code } => code, _ => 1 }
+    } catch {
+        std.sys.IoError { .. } => {
+            report_edit(draft, "editor failed; live page not saved")
+            return 1
+        },
+    }
+    finish_edit(draft, root, date, before, code) catch {
+        _ => {
+            report_edit(draft, "cannot safely save; inspect the draft directory before retrying")
+            if code == 0 { 1 } else { code }
+        },
+    }
+}

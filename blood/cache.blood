@@ -1,0 +1,82 @@
+namespace sp
+
+// A revision includes device, inode, length, mtime and ctime. Replacing a file
+// without changing its size or modification time still invalidates the rows.
+priv fn page_key(root: str, book: Notebook, day: u64, width: u64) -> PageKey
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = std.path.join(root, "${book.days[day]}.md")
+    let revision = std.sys.Fs.lstat(path)?
+    if revision.kind != .File { fail std.sys.io(.Invalid, path) }
+    PageKey { date: book.days[day].clone(), day, width, revision }
+}
+
+// Temporary dates can shift indices without changing any saved page.
+// Rebind the cached pages by date, never by their former position.
+priv fn reindex(mut pages: Vec<Page>, book: Notebook) {
+    for page in mut pages {
+        page.key.day = book.days.binary_search(page.key.date) ?? book.days.len()
+    }
+    pages.retain { page => page.key.day < book.days.len() }
+}
+
+priv fn cached(pages: Vec<Page>, key: PageKey) -> Option<u64> {
+    for i in 0..pages.len() {
+        if pages[i].key == key { return .Some(i) }
+    }
+    .None
+}
+
+priv fn remember(mut pages: Vec<Page>, move page: Page, current: u64, preview: bool = false) {
+    if preview {
+        // The cursor can be far from the notebook. Keep the return page hot.
+        pages.retain { old => old.key.day != page.key.day }
+        if pages.len() == 5 {
+            let _ = pages.try_remove(if pages[0].key.day == current { 1 } else { 0 })
+        }
+        pages.push(move page)
+        return
+    }
+    // Keep at most five distinct days. Backtracking should never evict a
+    // near neighbor simply because it was the first page we rendered.
+    let first = current.saturating_sub(2)
+    let last = current + 2
+    if page.key.day < first || page.key.day > last { return }
+    pages.retain { old =>
+        old.key.day != page.key.day && old.key.day >= first && old.key.day <= last
+    }
+    pages.push(move page)
+}
+
+priv fn request(mut pending: Option<Render>, root: str, book: Notebook, key: PageKey)
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    if pending is .Some(job) {
+        if job.key == key { return }
+        cancel_render(pending.take())
+    }
+    let path = std.path.join(root, "${book.days[key.day]}.md")
+    cancel_render(std.mem.replace(mut pending, .Some(begin_render(path, key, book.mono)?)))
+}
+
+// Selecting a saved day can remove a transient day and shift its index.
+// Keep the job only if it still describes the page we are about to show.
+priv fn adopt_preview(mut pending: Option<Render>, book: Notebook, state: DayState, width: u64)
+    needs { std.sys.Process } {
+    let .Some(job) = move pending.take() else { return }
+    if job.key.date != book.days[book.current] || job.key.width != width ||
+        state != (.Saved { revision: job.key.revision }) {
+        cancel_render(.Some(move job))
+        return
+    }
+    job.key.day = book.current
+    cancel_render(std.mem.replace(mut pending, .Some(move job)))
+}
+
+priv const IDLE_LIMIT: u64 = 256 * 1024
+
+priv fn prefetch(mut pending: Option<Render>, root: str, book: Notebook, pages: Vec<Page>, day: u64, width: u64)
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let key = page_key(root, book, day, width)?
+    if key.revision.len > 0 && key.revision.len <= IDLE_LIMIT && cached(pages, key).is_none() {
+        request(mut pending, root, book, key)?
+    }
+}

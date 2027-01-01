@@ -1,0 +1,172 @@
+namespace sp
+
+priv const USAGE: str = "usage: sp [edit | view | -n | -c] [DATE]\n       sp read|shared [--json] [DATE]\nDATE: YYYY-MM-DD, today, yesterday, tomorrow, +Nd or -Nd\n"
+
+@derive(std.Eq, Copy)
+priv enum Action {
+    Edit,
+    View,
+    Read,
+    Notebook,
+    Calendar,
+}
+
+// A bare notebook has no selected day. All other commands default to local today.
+priv fn page_date(action: Action, date: Option<str>) -> Option<str>
+    needs { std.sys.Clock } fails { std.Malformed, std.sys.IoError } {
+    if date is .Some(value) {
+        return .Some(resolve_date(value)?)
+    }
+    if action == .Notebook {
+        return .None
+    }
+    .Some(today()?)
+}
+
+// Replace sp so the reader owns the terminal, signals and exit status.
+priv fn launch(argv: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.ProcSys } {
+    let .Some(path) = std.sys.which(argv[0], .BinaryOnly) else {
+        std.sys.Stdio.eprintln("sp: executable not found: ${argv[0]}")
+        return 127
+    }
+    std.sys.exec_replace(path, argv, std.sys.Env.snapshot()) catch {
+        std.os.Errno { .. } => std.sys.Stdio.eprintln("sp: cannot execute $path")
+    }
+    126
+}
+
+priv fn editor_program() -> str needs { std.sys.Env } {
+    std.sys.Env.var("EDITOR") ?? std.sys.Env.var("VISUAL") ?? "vi"
+}
+
+priv fn run(args: Vec<str>) -> u8
+    needs { std.sys.Env, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.ProcSys, std.sys.Process, std.sys.Random, std.os.Libc }
+    fails { std.sys.IoError, std.Malformed, std.os.Errno } {
+    if args.len() == 1 && args[0] == "--version" {
+        std.sys.Stdio.write_out("sp (Blood 0.0.28, unreleased candidate)\n")?
+        return 0
+    }
+    if args.len() == 1 && (args[0] == "-h" || args[0] == "--help") {
+        std.sys.Stdio.write_out(USAGE)?
+        std.sys.Stdio.write_out(APPEND_USAGE)?
+        std.sys.Stdio.write_out(SEARCH_USAGE)?
+        std.sys.Stdio.write_out(RECOVER_USAGE)?
+        return 0
+    }
+    let custom = std.sys.Env.var("SP_PAGES")
+    let home = std.sys.Env.var("HOME") ?? ""
+    let root = (custom ?? "$home/.sp/pages").clone()
+    if !std.path.is_abs(root) || (custom.is_none() && home.is_empty()) {
+        std.sys.Stdio.eprintln("sp: set SP_PAGES to an absolute Markdown directory")
+        return 2
+    }
+    if !args.is_empty() && args[0] == "append" { return append_cli(root, args)? }
+    if !args.is_empty() && args[0] == "search" { return search_cli(root, args)? }
+    if !args.is_empty() && args[0] == "recover" {
+        return recover(root, args) catch {
+            _ => {
+                std.sys.Stdio.eprintln("sp: recovery unavailable; check private directories, permissions and legacy privacy markers")
+                1
+            },
+        }
+    }
+    let command = args.get_cloned(0) ?? "edit"
+    let json = (command == "read" || command == "shared") &&
+        (args.get_cloned(1) == .Some("--json") || args.get_cloned(2) == .Some("--json"))
+    if args.len() > 3 || (!json && args.len() > 2) {
+        std.sys.Stdio.eprintln(USAGE)
+        return 2
+    }
+    let operand = args.get_cloned(if json && args[1] == "--json" { 2 } else { 1 })
+    let action: Action = match command {
+        "edit" => .Edit,
+        "view" => .View,
+        "read" | "shared" => .Read,
+        "-n" => .Notebook,
+        "-c" => .Calendar,
+        _ if args.len() == 1 => {
+            operand = args.get_cloned(0)
+            .Edit
+        },
+        _ => {
+            std.sys.Stdio.eprintln(USAGE)
+            return 2
+        },
+    }
+    let selection = page_date(action, operand)?
+    if action == .Notebook || action == .Calendar {
+        return notebook(root, selection, action == .Calendar)?
+    }
+    let .Some(date) = selection else { return 2 }
+    if action == .Read { root = agent_root(root)? }
+    if action == .Edit { root = checked_root(root)? }
+    let path = std.path.join(root, "$date.md")
+    let state = if json { check_store(root, date)? } else { day_state(root, date)? }
+    match state {
+        .Legacy => {
+            std.sys.Stdio.eprintln("sp: legacy JSON for $date; open it with sp v0.27.0")
+            return 1
+        },
+        .Blocked => {
+            std.sys.Stdio.eprintln("sp: not a regular page: $path")
+            return 1
+        },
+        .Missing => {
+            if json { read_json(date, b"", true)?; return 0 }
+            if action != .Edit {
+                std.sys.Stdio.eprintln("sp: no page at $path")
+                return 1
+            }
+        },
+        .Saved { revision } => {
+            if json {
+                let (bytes, st) = edit_bytes(path, false, std.sys.MAX_FILE_LEN)?
+                if revision != st { fail std.sys.io(.Invalid, "page changed during read") }
+                read_json(date, bytes, false)?
+                return 0
+            }
+        },
+    }
+
+    match action {
+        .View => launch(["mdv", "--", path]),
+        .Notebook | .Calendar => 2,
+        .Edit => edit_page(root, date)?,
+        .Read => {
+            let data = std.sys.Fs.read_regular_bounded_nofollow(path, std.sys.MAX_FILE_LEN)?
+            std.sys.Stdio.write_out(data.view_of())?
+            0
+        },
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc } {
+        run(std.os.args()) catch {
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("sp: expected YYYY-MM-DD, today, yesterday, tomorrow or a signed day offset (e.g. -2d)")
+                2
+            },
+            std.os.Errno { code } => {
+                std.sys.Stdio.eprintln("sp: storage operation failed (errno $code)")
+                1
+            },
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("sp: ${safe_line(path)}: ${kind.message()}")
+                1
+            },
+        }
+    }
+}
+
+test "date defaults distinguish the notebook from today" {
+    provide { std.sys.Clock.Fixed } {
+        assert page_date(.Calendar, .None)? == .Some("1970-01-01")
+        assert page_date(.Notebook, .None)? == .None
+        assert page_date(.Notebook, .Some("yesterday"))? == .Some("1969-12-31")
+        assert page_date(.Read, .Some("+1d"))? == .Some("1970-01-02")
+        assert page_date(.Edit, .Some("-1d"))? == .Some("1969-12-31")
+        assert page_date(.View, .None)? == .Some("1970-01-01")
+        assert page_date(.Notebook, .Some("2024-02-29"))? == .Some("2024-02-29")
+    }
+}

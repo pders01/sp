@@ -1,0 +1,545 @@
+namespace sp
+
+priv struct Notebook {
+    days: Vec<str>,
+    current: u64 = 0,
+    today: str,
+    mono: bool,
+    centered: bool,
+    theme: Theme = .Auto,
+    sections: Option<Sections> = .None,
+    transient: bool = false,
+    offsets: Map<str, u64> = Map.new(),
+}
+
+// Pop nearest first. Keep one extra step ahead when paging in one direction.
+priv fn Notebook.neighbors(book: Notebook, previous: u64) -> Vec<u64> {
+    let todo: Vec<u64> = []
+    let i = book.current
+    let end = book.days.len()
+    if (i < previous || i + 1 == end) && i >= 2 { todo.push(i - 2) }
+    if (i > previous || i == 0) && i + 2 < end { todo.push(i + 2) }
+    if i + 1 < end { todo.push(i + 1) }
+    if i > 0 { todo.push(i - 1) }
+    todo
+}
+
+priv struct Visible {
+    day: u64,
+    state: DayState,
+    rows: u64,
+}
+
+priv fn draw_day(root: str, mut book: Notebook, mut pages: Vec<Page>, mut pending: Option<Render>,
+                 view: Layout, result: bool, from_calendar: bool) -> Option<Visible>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let day = book.current
+    let date = book.days[day].clone()
+    let state = day_state(root, date)?
+    if from_calendar { adopt_preview(mut pending, book, state, view.width) }
+    if state is .Saved { revision } {
+        let key = PageKey { date: date.clone(), day, width: view.width, revision }
+        if revision.len == 0 && cached(pages, key).is_none() {
+            remember(mut pages, Page { key: key.clone(), rows: ["This note is empty."] }, day)
+        }
+        let .Some(index) = cached(pages, key) else {
+            if from_calendar {
+                draw_rows(view, date_title(date, view.width), ["\x1b[2mLoading…\x1b[0m"], 0, date_strip(view, book), "")?
+            } else {
+                // Keep the old header with its body; only the strip follows a cold jump.
+                std.sys.Stdio.write_out("${strip_position(view)}${date_strip(view, book)}\x1b[K")?
+            }
+            request(mut pending, root, book, key)?
+            return .None
+        }
+        let rows = pages[index].rows.len()
+        let limit = rows.saturating_sub(view.height - 4)
+        let top = std.num.min(book.offsets.lookup(date) ?? 0, limit)
+        book.offsets.insert(date, top)
+        draw_page(view, book, pages[index].rows, true, result)?
+        return .Some(Visible { day, state, rows })
+    }
+
+    let message: Vec<str> = match state {
+        .Legacy => ["${view.accent}Legacy JSON\x1b[0m", "Open in sp v0.27.0."],
+        .Blocked => ["Not a regular page.", "Editing disabled."],
+        _ => ["No page for this day", "Press e to start."],
+    }
+    book.offsets.insert(date, 0)
+    draw_page(view, book, message, state == .Missing, result)?
+    .Some(Visible { day, state, rows: message.len() })
+}
+
+@derive(std.Eq, Copy)
+priv enum Layer { Page, Help, Jump, Find, Search, Templates }
+
+priv struct Jump {
+    text: str = "",
+    invalid: bool = false,
+}
+
+priv fn update_jump(mut jump: Jump, key: Key) -> bool {
+    if key == .Enter {
+        jump.invalid = !(try std.time.parse_date(jump.text)).is_ok()
+        return !jump.invalid
+    }
+    if key == .Backspace && !jump.text.is_empty() {
+        jump.text = jump.text[0..jump.text.len() - 1].clone()
+        jump.invalid = false
+    }
+    if key is .DateChar { ch } {
+        if jump.text.len() < 11 { std.text.push_scalar(mut jump.text, ch) }
+        jump.invalid = false
+    }
+    false
+}
+
+// A session ends before invoking an editor, so the child inherits the original tty.
+priv fn browse(root: str, mut book: Notebook, mut search: Search, mut month: Calendar, mut pages: Vec<Page>) -> bool
+    needs { std.os.Libc, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env }
+    fails { std.sys.IoError, std.Malformed } {
+    let error = std.os.term_exit_enter_raw(0, 1)
+    if error != 0 { fail std.sys.io_of(error, "terminal") }
+    defer { let _ = std.os.term_exit_finish_for(1, 1) }
+    let enter = "\x1b[?1049h\x1b[?25l\x1b[?2004h"
+    let leave = "\x1b[0m\x1b[?2004l\x1b[?25h\x1b[?1049l"
+    let setup = std.os.term_exit_step_for(1, 1, enter, leave)
+    if setup != 0 { fail std.sys.io_of(setup, "alternate screen") }
+
+    let pending: Option<Render> = .None
+    defer cancel_render(move pending)
+    let preview: Option<PageKey> = .None
+    let from_calendar = false
+    let neighbors: Vec<u64> = []
+    let last_width: u64 = 0
+    let last_height: u64 = 0
+    let dirty = true
+    let input = Keys {}
+    let help: Vec<str> = []
+    let picker = Picker {}
+    let layer: Layer = .Page
+    let jump = Jump {}
+    let find = Find {}
+    let help_top: u64 = 0
+    let painted: Option<Visible> = .None
+    loop {
+        let size = std.os.term_winsize(1) catch {
+            std.os.Errno { code } => fail std.sys.io_of(code, "terminal size"),
+        }
+        let width = size.cols.to_u64()
+        let height = size.rows.to_u64()
+        let view = layout(width, height, book)
+        let small = width < 24 || height < 6
+        if width != last_width || height != last_height {
+            dirty = true
+            if view.width != std.num.min(84, last_width.saturating_sub(4)) || last_height < 6 {
+                if layer == .Find {
+                    find = Find {}
+                    layer = .Page
+                }
+                neighbors = book.neighbors(book.current)
+            }
+            last_width = width
+            last_height = height
+        }
+
+        if dirty {
+            if small {
+                cancel_render(pending.take())
+                neighbors.clear()
+                painted = .None
+                std.sys.Stdio.write_out("\x1b[H\x1b[2JResize or q")?
+            } else if layer == .Help {
+                help = if !month.open { help_lines(view, book) }
+                    else if month.year { year_help(view, book) } else { calendar_help(view, book) }
+                help_top = std.num.min(help_top, help.len().saturating_sub(height - 4))
+                let footer = if view.width >= 40 { "j/k scroll   f/b page   q close" } else { "j/k   q close" }
+                draw_rows(view, "Help", help, help_top, "", footer, .None, month.open)?
+            } else if layer == .Templates {
+                let date = if month.open { std.time.format_date(month.date) } else { book.days[book.current].clone() }
+                draw_picker(view, picker, date, month.open)?
+            } else if layer == .Search {
+                draw_search(view, search)?
+            } else if layer == .Find {
+                if find.page is .Some(i) {
+                    draw_find(view, find, book.days[book.current], pages[i].rows)?
+                } else {
+                    draw_find(view, find, book.days[book.current], [])?
+                }
+            } else if layer == .Jump {
+                let prompt = if jump.invalid { "Invalid date" } else { "YYYY-MM-DD" }
+                draw_rows(view, "Jump to date", [prompt, "${view.accent}${jump.text}_\x1b[0m"], 0, "", "Enter go  Esc cancel", .None, month.open)?
+            } else if month.open && month.year {
+                cancel_render(pending.take())
+                preview = .None
+                draw_year(view, month, book)?
+            } else if month.open {
+                preview = draw_calendar(view, mut month, book, root, pages)?
+                if pending is .Some(job) && preview != .Some(job.key.clone()) {
+                    cancel_render(pending.take())
+                }
+            } else {
+                painted = draw_day(root, mut book, mut pages, mut pending, view, !search.origin.is_empty(), from_calendar)?
+                from_calendar = false
+            }
+            dirty = false
+        }
+
+        // Input always wins. Only speculative work waits for a quiet interval.
+        // A bare Esc is also the first byte of every function key.
+        let escape = input.escape == "\x1b" && !input.pasting
+        let delay: i32 = if escape { 60 } else if layer != .Page { 40 }
+            else if pending.is_some() { 2 } else if month.open || neighbors.is_empty() { 40 } else { 3 }
+        let ready = std.os.term_poll(0, std.os.POLLIN, delay)
+        if ready == -std.os.EINTR { continue }
+        if ready < 0 { fail std.sys.io_of(-ready, "terminal input") }
+        if ready == 0 {
+            if escape {
+                input.escape = ""
+                if layer == .Page {
+                    if month.open && month.year {
+                        month.year = false
+                    } else if month.open {
+                        if month.root && search.origin.is_empty() { return false }
+                        month.open = false
+                        from_calendar = true
+                    } else if !search.origin.is_empty() || month.root {
+                        cancel_render(pending.take())
+                        painted = .None
+                        if !search.origin.is_empty() { layer = .Search }
+                        else { open_calendar(mut month, book)? }
+                    } else { return false }
+                } else {
+                    if layer == .Find { find = Find {} }
+                    if layer == .Search {
+                        close_search(mut search, mut book, mut month)
+                        reindex(mut pages, book)
+                        neighbors = book.neighbors(book.current)
+                    }
+                    layer = .Page
+                }
+                dirty = true
+                continue
+            }
+            if layer != .Page || small { continue }
+            if pending is .Some(job) {
+                let selected = !month.open && job.key.day == book.current && job.key.width == view.width
+                let result = poll_render(mut pending) catch {
+                    std.sys.IoError { kind, path } => {
+                        if selected { fail std.sys.io(kind, path) }
+                        if month.open {
+                            month.failed = preview.take()
+                            dirty = true
+                        }
+                        .None
+                    },
+                }
+                if move result is .Some(page) {
+                    // A completed filter can only populate its original revision.
+                    // Paint goes back through page_key, including after a rename.
+                    remember(mut pages, move page, book.current, month.open)
+                    if selected || month.open { dirty = true }
+                }
+            } else if month.open {
+                // One quiet interval after the last input, never a neighbor.
+                if preview is .Some(key) {
+                    request(mut pending, root, book, key) catch {
+                        std.sys.IoError { .. } => {
+                            month.failed = preview.take()
+                            dirty = true
+                        },
+                    }
+                }
+            } else if (try neighbors.pop()) is .Ok(day) {
+                prefetch(mut pending, root, book, pages, day, view.width) ?? ()
+            }
+            continue
+        }
+        let bytes = std.bytes.Bytes.new()
+        if std.sys.Stdio.read_in(mut bytes)? == 0 { return false }
+        for byte in bytes.view_of() {
+            let typing = (layer == .Find && find.typing) || (layer == .Search && search.typing)
+            let key = decode_key(mut input, byte, typing)
+            if key == .Ignore { continue }
+            if key == .Interrupt { return false }
+            if key == .Theme {
+                book.theme = cycle(book.theme)
+                dirty = true
+                continue
+            }
+            if layer == .Templates {
+                if key == .Quit || key == .Backspace { layer = .Page }
+                else if !small && key == .Enter && picker.count > 0 {
+                    let text: Option<str> = try template_text(picker)
+                    if move text is .Some(sections) {
+                        book.sections = .Some(Sections { text: move sections, existed: picker.existed })
+                        return true
+                    }
+                    picker.notice = "Check files; Esc out"
+                } else if !small { update_picker(mut picker, key, byte == ' ', height - 4) }
+                dirty = true
+                continue
+            }
+            if layer == .Search {
+                if key == .Quit {
+                    close_search(mut search, mut book, mut month)
+                    layer = .Page
+                } else if key == .Search || key == .Find {
+                    start_search(mut search, book)
+                } else if !small {
+                    if update_search(mut search, root, key, height - 4) is .Some(date) {
+                        // Source lines do not correspond to wrapped terminal rows.
+                        select_date(mut book, date)
+                        layer = .Page
+                    }
+                }
+                if layer == .Page {
+                    reindex(mut pages, book)
+                    neighbors = book.neighbors(book.current)
+                }
+                dirty = true
+                continue
+            }
+            if layer == .Find {
+                if key == .Quit {
+                    find = Find {}
+                    layer = .Page
+                } else if !small {
+                    if find.page is .Some(i) { update_find(mut find, key, pages[i].rows, height - 4) }
+                    else { update_find(mut find, key, [], height - 4) }
+                }
+                dirty = true
+                continue
+            }
+            if layer == .Help {
+                if key == .Quit || key == .Help || key == .Backspace {
+                    layer = .Page
+                    dirty = true
+                } else if !small {
+                    if scroll(key, help_top, help.len(), height - 4) is .Some(next) {
+                        help_top = next
+                        dirty = true
+                    }
+                }
+                continue
+            }
+            if layer == .Jump {
+                if key == .Quit {
+                    layer = .Page
+                } else if update_jump(mut jump, key) {
+                    if month.open { point(mut month, std.time.parse_date(jump.text)?) }
+                    else {
+                        select_date(mut book, jump.text)
+                        reindex(mut pages, book)
+                        neighbors = book.neighbors(book.current)
+                    }
+                    layer = .Page
+                }
+                dirty = true
+                continue
+            }
+            if key == .Quit || key == .Backspace { return false }
+            if small { continue }
+            if key == .Help || key == .Jump {
+                cancel_render(pending.take())
+                layer = if key == .Help { .Help } else { .Jump }
+                jump = Jump {}
+                help_top = 0
+                painted = .None
+                month.painted = ""
+                dirty = true
+                continue
+            }
+            if key == .Search || (month.open && key == .Find) {
+                cancel_render(pending.take())
+                if month.open {
+                    // A new search owns one return point, not a stack of sessions.
+                    search = Search { calendar: .Some(month.clone()) }
+                    month.open = false
+                    month.year = false
+                }
+                start_search(mut search, book)
+                layer = .Search
+                painted = .None
+                dirty = true
+                continue
+            }
+            if key == .Templates || key == .Edit || (key == .Enter && !month.open) {
+                let date = if month.open { std.time.format_date(month.date) } else { book.days[book.current].clone() }
+                if month.open && (month.year || month.painted != date) { continue }
+                let state = day_state(root, date)?
+                if !month.open {
+                    let .Some(visible) = painted else { continue }
+                    if visible.day != book.current || visible.state != state { dirty = true; continue }
+                }
+                if state == .Legacy || state == .Blocked {
+                    if month.open { month.notice = if state == .Legacy { "legacy" } else { "blocked" }; dirty = true }
+                    continue
+                }
+                if key != .Templates { return true }
+                cancel_render(pending.take())
+                let available: Option<Picker> = try discover_templates()
+                picker = available ?? Picker { notice: "Blocked; check .sp" }
+                picker.existed = state != .Missing
+                layer = .Templates
+                painted = .None
+                month.painted = ""
+                dirty = true
+                continue
+            }
+            if month.open {
+                if key == .Year || (month.year && key == .Enter) {
+                    month.year = !month.year
+                    month.painted = ""
+                } else if key == .Enter {
+                    select_date(mut book, std.time.format_date(month.date))
+                    from_calendar = true
+                    reindex(mut pages, book)
+                    neighbors = book.neighbors(book.current)
+                    month.open = false
+                    painted = .None
+                } else if key == .Today || key == .Refresh {
+                    book.today = today()?
+                    if key == .Today { point(mut month, std.time.parse_date(book.today)?) }
+                    else {
+                        refresh(mut book, root)?
+                        reindex(mut pages, book)
+                        neighbors = book.neighbors(book.current)
+                        month.notice = ""
+                        month.failed = .None
+                    }
+                } else if month.year { move_year(mut month, key) }
+                else { move_cursor(mut month, key) }
+                dirty = true
+                continue
+            }
+            if key == .Calendar {
+                painted = .None
+                open_calendar(mut month, book)?
+                dirty = true
+                continue
+            }
+            if key == .Find {
+                // Capture input even on a missing or still-loading day: the query
+                // must never fall through to edit or navigation commands.
+                find = Find {}
+                if painted is .Some(visible) && visible.day == book.current && visible.state is .Saved { revision } {
+                    if revision.len > 0 {
+                        let date = book.days[book.current].clone()
+                        find.page = cached(pages, PageKey { date: date.clone(), day: book.current, width: view.width, revision })
+                        find.top = book.offsets.lookup(date) ?? 0
+                    }
+                }
+                layer = .Find
+                dirty = true
+                continue
+            }
+            let current = book.current
+            let transient = book.transient
+            if key == .Today || key == .Refresh {
+                book.today = today()?
+                if key == .Today { select_date(mut book, book.today.clone()) }
+                else { refresh(mut book, root)? }
+            } else if move_day(mut book, key) {
+                if !transient {
+                    neighbors = book.neighbors(current)
+                    dirty = true
+                    continue
+                }
+            } else {
+                if painted is .Some(visible) {
+                    if visible.day != current { continue }
+                    let date = book.days[current].clone()
+                    let top = book.offsets.lookup(date) ?? 0
+                    if scroll(key, top, visible.rows, height - 4) is .Some(next) {
+                        book.offsets.insert(date, next)
+                        dirty = true
+                    }
+                }
+                continue
+            }
+
+            // Pending jobs cannot follow a reindex. Completed rows can, but
+            // an explicit refresh should reload even an unchanged file.
+            cancel_render(pending.take())
+            if key == .Refresh { pages.clear() }
+            else { reindex(mut pages, book) }
+            painted = .None
+            neighbors = book.neighbors(book.current)
+            dirty = true
+        }
+    }
+}
+
+priv fn notebook(root: str, selection: Option<str>, calendar: bool) -> u8
+    needs { std.os.Libc, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Fs, std.sys.Stdio, std.sys.Random }
+    fails { std.sys.IoError, std.Malformed, std.os.Errno } {
+    let settings: Option<Settings> = try load_ui()
+    let .Some(ui) = settings else {
+        std.sys.Stdio.eprintln("sp: invalid or unsafe ~/.sp/ui.conf")
+        return 2
+    }
+    let centered = match std.sys.Env.var("SP_ALIGN") ?? ui.align ?? "left" {
+        "left" => false,
+        "center" => true,
+        _ => {
+            std.sys.Stdio.eprintln("sp: SP_ALIGN must be left or center")
+            return 2
+        },
+    }
+    let theme: Theme = match std.sys.Env.var("SP_THEME") ?? ui.theme ?? "auto" {
+        "auto" => .Auto,
+        "light" => .Light,
+        "dark" => .Dark,
+        _ => {
+            std.sys.Stdio.eprintln("sp: SP_THEME must be auto, light or dark")
+            return 2
+        },
+    }
+    if !std.sys.Stdio.is_tty(0) || !std.sys.Stdio.is_tty(1) {
+        std.sys.Stdio.eprintln("sp: notebook requires an interactive terminal")
+        return 1
+    }
+    let mono = std.sys.Env.var("NO_COLOR").is_some() || std.sys.Env.var("TERM") == .Some("dumb")
+    let book = Notebook { days: saved_days(root)?, today: today()?, mono, centered, theme }
+    if selection is .Some(date) {
+        select_date(mut book, date)
+    } else if book.days.is_empty() {
+        select_date(mut book, book.today.clone())
+    } else {
+        book.current = start_index(book.days, book.today)
+    }
+    let search = Search {}
+    let cursor = std.time.parse_date(book.days[book.current])?
+    let month = Calendar { root: calendar, open: calendar, date: cursor, preferred: cursor.day }
+    let pages: Vec<Page> = []
+    while browse(root, mut book, mut search, mut month, mut pages)? {
+        let date = if month.open { std.time.format_date(month.date) } else { book.days[book.current].clone() }
+        let applied = book.sections.is_some()
+        if move book.sections.take() is .Some(copy) {
+            // Don't publish into a custom notebook if private editing is already blocked.
+            let _ = drafts_home(checked_root(root)?, false)?
+            let saved = append_locked(root, date, copy.existed, { content => .Ok(add_sections(content, copy.text)) })?
+            let code = append_status(saved)
+            if code != 0 { return code }
+        }
+        let warning = "sp: templates already saved; inspect before adding again"
+        errdefer { if applied { std.sys.Stdio.eprintln(warning) } }
+        let status = edit_page(root, date)?
+        if status != 0 {
+            if applied { std.sys.Stdio.eprintln(warning) }
+            return status
+        }
+        refresh(mut book, root)?
+        reindex(mut pages, book)
+        month.notice = ""
+    }
+    0
+}
+
+test "start on today, newest past, or nearest future" {
+    let days: Vec<str> = ["2026-02-01", "2026-02-15", "2026-03-01"]
+    assert start_index(days, "2026-02-15") == 1
+    assert start_index(days, "2026-02-16") == 1
+    assert start_index(days, "2025-12-31") == 0
+}

@@ -1,0 +1,110 @@
+namespace sp
+
+@derive(std.Eq, Copy)
+priv enum Key {
+    Ignore, Quit, Interrupt, Edit, Templates, Enter, Help, Backspace, Earlier, Later,
+    Up, Down, PageUp, PageDown, HalfUp, HalfDown, Top, Bottom,
+    First, Last, Today, Jump, Refresh, Theme, DateChar { ch: u32 },
+    Calendar, Year, Find, Next, Previous, Search, Text { byte: u8 },
+}
+
+priv fn plain_key(ch: u32) -> Key {
+    match ch {
+        'q' => .Quit,
+        3 => .Interrupt,
+        'e' | 'i' => .Edit,
+        'a' => .Templates,
+        10 | 13 => .Enter,
+        8 | 127 => .Backspace,
+        '?' => .Help,
+        'c' => .Calendar,
+        'y' | 'Y' => .Year,
+        '/' => .Find,
+        16 => .Search,
+        'n' => .Next,
+        'N' => .Previous,
+        't' | 'T' => .Today,
+        'd' => .Jump,
+        'r' => .Refresh,
+        'H' => .First,
+        'L' => .Last,
+        c if c == '-' || (c >= '0' && c <= '9') => .DateChar { ch },
+        'h' => .Earlier,
+        'l' => .Later,
+        'j' => .Down,
+        'k' => .Up,
+        'f' | ' ' | 6 => .PageDown,
+        'b' | 2 => .PageUp,
+        4 => .HalfDown,
+        21 => .HalfUp,
+        20 => .Theme,
+        'g' => .Top,
+        'G' => .Bottom,
+        _ => .Ignore,
+    }
+}
+
+// Keep escape and paste state across reads. Pasted notes are never commands.
+priv struct Keys {
+    escape: str = "",
+    pasting: bool = false,
+}
+
+priv fn decode_key(mut keys: Keys, byte: u8, typing: bool) -> Key {
+    if byte == 27 {
+        keys.escape = "\x1b"
+        return .Ignore
+    }
+    if keys.escape.is_empty() {
+        if keys.pasting { return .Ignore }
+        if typing && byte >= 32 && byte != 127 { return .Text { byte } }
+        return plain_key(byte.to_u32())
+    }
+    std.text.push_scalar(mut keys.escape, byte.to_u32())
+    if keys.escape == "\x1b[" || keys.escape == "\x1bO" || keys.escape == "\x1b[[" { return .Ignore }
+    if keys.escape.len() < 32 && byte >= 32 && byte < 64 { return .Ignore }
+    let code = std.mem.take(mut keys.escape)
+    if code == "\x1b[200~" { keys.pasting = true }
+    if code == "\x1b[201~" { keys.pasting = false }
+    if keys.pasting { return .Ignore }
+    match code {
+        "\x1b[A" | "\x1bOA" => .Up,
+        "\x1b[B" | "\x1bOB" => .Down,
+        "\x1b[C" | "\x1bOC" => .Later,
+        "\x1b[D" | "\x1bOD" => .Earlier,
+        "\x1bOP" | "\x1b[11~" | "\x1b[[A" | "\x1b[1P" => .Help,
+        "\x1b[5~" => .PageUp,
+        "\x1b[6~" => .PageDown,
+        "\x1b[H" | "\x1bOH" | "\x1b[1~" | "\x1b[7~" => .Top,
+        "\x1b[F" | "\x1bOF" | "\x1b[4~" | "\x1b[8~" => .Bottom,
+        _ => .Ignore,
+    }
+}
+
+// Work in rendered rows. Full pages keep one line of context.
+priv fn scroll(key: Key, top: u64, rows: u64, body: u64) -> Option<u64> {
+    let last = rows.saturating_sub(body)
+    let page = std.num.max(1, body.saturating_sub(1))
+    let half = std.num.max(1, body / 2)
+    let next = match key {
+        .Down => top + 1,
+        .Up => top.saturating_sub(1),
+        .PageDown => top + page,
+        .PageUp => top.saturating_sub(page),
+        .HalfDown => top + half,
+        .HalfUp => top.saturating_sub(half),
+        .Top => 0,
+        .Bottom => last,
+        _ => return .None,
+    }
+    .Some(std.num.min(next, last))
+}
+
+test "paging clamps every step and always advances at least one row" {
+    assert scroll(.PageDown, 0, 25, 8) == .Some(7)
+    assert scroll(.PageUp, 3, 25, 8) == .Some(0)
+    assert scroll(.HalfDown, 2, 10, 1) == .Some(3)
+    assert scroll(.PageDown, 2, 10, 1) == .Some(3)
+    assert scroll(.Bottom, 0, 2, 8) == .Some(0)
+    assert scroll(.Bottom, 0, 25, 8) == .Some(17)
+}

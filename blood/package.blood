@@ -1,0 +1,6 @@
+Package {
+    name: "sp"
+    version: "0.1.0"
+    entry: "sp.main"
+    ffi: Ffi {}
+}

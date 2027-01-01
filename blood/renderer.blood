@@ -1,0 +1,128 @@
+namespace sp
+
+// mdv owns wrapping and styling. Never pass through arbitrary terminal commands:
+// the wire format permits only text, LF and SGR (ESC [ numeric parameters m).
+@derive(std.Eq, Copy)
+priv enum RowState { Text, Escape, Parameters }
+
+priv fn safe_rows(text: str) -> bool {
+    let state: RowState = .Text
+    for ch in text.chars() {
+        match state {
+            .Text => {
+                if ch == '\x1b' {
+                    state = .Escape
+                } else if (ch < ' ' && ch != '\n') || (ch >= 0x7f && ch <= 0x9f) {
+                    return false
+                }
+            },
+            .Escape => {
+                if ch != '[' { return false }
+                state = .Parameters
+            },
+            .Parameters => {
+                if ch == 'm' {
+                    state = .Text
+                } else if !(ch >= '0' && ch <= '9') && ch != ';' && ch != ':' {
+                    return false
+                }
+            },
+        }
+    }
+    state == .Text
+}
+
+@derive(std.Eq)
+priv struct PageKey {
+    date: str,
+    day: u64,
+    width: u64,
+    revision: std.sys.Stat,
+}
+
+priv struct Page {
+    key: PageKey,
+    rows: Vec<str>,
+}
+
+// One short-lived filter at a time. Never block the terminal on a full pipe.
+priv linear struct Render {
+    key: PageKey,
+    child: std.sys.IoChild,
+    source: Vec<u8>,
+    sent: u64 = 0,
+}
+
+priv fn cancel_render(move pending: Option<Render>) needs { std.sys.Process } {
+    if move pending is .Some(job) {
+        let Render { child, .. } = move job
+        std.sys.IoChild.abort(move child)
+    }
+}
+
+priv fn begin_render(path: str, key: PageKey, mono: bool) -> Render
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    // Recheck the opened descriptor: an indexed page may have been replaced
+    // by a link, FIFO, or much larger file before this idle render started.
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, key.revision.len)?
+    let source = std.bytes.Bytes.into_vec(move bytes)
+    let cmd = std.sys.command("mdv")
+    let color = if mono { "never" } else { "always" }
+    cmd.args = ["--stdout", "--layout", "terminal", "--width", "${key.width}", "--color", color, "-"]
+    cmd.timeout_ns = 10_000_000_000
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+        stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true,
+    })?
+    Render { key: key.clone(), source, child: move child }
+}
+
+priv fn advance(mut job: Render) -> bool needs { std.sys.Process } fails { std.sys.IoError } {
+    if job.sent < job.source.len() {
+        let bytes: [u8] = job.source
+        let sent = job.child.write_some(bytes[job.sent..bytes.len()]) catch {
+            std.sys.IoError { kind, path } => {
+                if kind == .WouldBlock { return job.child.wait_within(100_000)?.is_some() }
+                fail std.sys.io(kind, path)
+            },
+        }
+        job.sent += sent
+        if job.sent < bytes.len() { return false }
+    }
+    job.child.close_stdin()
+    // Drain stdout while checking for exit, even for output larger than a pipe.
+    job.child.wait_within(100_000)?.is_some()
+}
+
+priv fn poll_render(mut pending: Option<Render>) -> Option<Page>
+    needs { std.sys.Process } fails { std.sys.IoError } {
+    let .Some(job) = move pending.take() else { return .None }
+    let ready = advance(mut job) catch {
+        std.sys.IoError { kind, path } => {
+            let Render { child, .. } = move job
+            std.sys.IoChild.abort(move child)
+            fail std.sys.io(kind, path)
+        },
+    }
+    if !ready {
+        cancel_render(std.mem.replace(mut pending, .Some(move job)))
+        return .None
+    }
+    let Render { child, key, .. } = move job
+    let output = std.sys.IoChild.close(move child)?
+    if output.status != (.Code { code: 0 }) {
+        fail std.sys.io(.Invalid, "mdv failed (requires --layout terminal)")
+    }
+    if !safe_rows(output.stdout) {
+        fail std.sys.io(.Invalid, "unsafe terminal output from mdv")
+    }
+    .Some(Page { key, rows: output.stdout.lines() })
+}
+
+test "only SGR controls may reach the notebook" {
+    assert safe_rows("\x1b[38;2;12;13;14mhello 世界\x1b[0m\n\n")
+    assert !safe_rows("\x1b[2J")
+    assert !safe_rows("\x1b]52;c;drop\x07")
+    assert !safe_rows("\x1b[31")
+    assert !safe_rows("\r")
+    assert !safe_rows("\u{009b}2J")
+}

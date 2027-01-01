@@ -1,0 +1,184 @@
+namespace sp
+
+@derive(std.Eq, Copy)
+priv enum Theme { Auto, Light, Dark }
+
+priv fn cycle(theme: Theme) -> Theme {
+    match theme { .Auto => .Light, .Light => .Dark, .Dark => .Auto }
+}
+
+priv fn theme_name(theme: Theme) -> str {
+    match theme { .Auto => "auto", .Light => "light", .Dark => "dark" }
+}
+
+// One reading column for the header, Markdown, date strip and controls.
+priv struct Layout {
+    width: u64,
+    height: u64,
+    left: u64,
+    accent: str,
+}
+
+priv fn layout(cols: u64, height: u64, book: Notebook) -> Layout {
+    let width = std.num.min(84, cols.saturating_sub(4))
+    let accent = if book.mono { "\x1b[1m" } else {
+        match book.theme {
+            .Auto => "\x1b[1;36m",
+            .Light => "\x1b[1;38;5;30m",
+            .Dark => "\x1b[1;38;5;116m",
+        }
+    }
+    let left = if book.centered { (cols - width) / 2 + 1 } else { 3 }
+    Layout { width, height, left, accent }
+}
+
+// Only plain ASCII labels are measured here. mdv has already fitted the body.
+priv fn header(view: Layout, label: str, calendar: bool) -> str {
+    let brand = if view.width < 15 + label.len() { "sp" }
+        else if calendar { "sp / Calendar" } else { "sp / Notebook" }
+    let gap = std.text.repeat(" ", view.width.saturating_sub(brand.len() + label.len()))
+    "${view.accent}$brand\x1b[0m$gap$label"
+}
+
+priv fn date_title(iso: str, width: u64) -> str {
+    let date = std.time.parse_date(iso) catch { std.Malformed { .. } => return iso.clone() }
+    let weekday = std.time.weekday(date)
+    let year = iso[0..4]
+    let full = "${std.time.weekday_long(weekday)}, ${date.day.to_u64()} ${std.time.month_long(date.month)} $year"
+    if width >= 15 + full.len() { return full }
+    let short = "${date.day.to_u64()} ${std.time.month_short(date.month)} $year"
+    if width >= 20 + short.len() { return "${std.time.weekday_short(weekday)}, $short" }
+    short
+}
+
+priv fn first_label(book: Notebook, count: u64) -> u64 {
+    std.num.min(book.current.saturating_sub(count / 2), book.days.len() - count)
+}
+
+priv fn date_strip(view: Layout, book: Notebook) -> str {
+    let count = std.num.min(book.days.len(), view.width / 10)
+    let first = first_label(book, count)
+    let years = book.days[first][0..4] != book.days[first + count - 1][0..4]
+    if years {
+        count = std.num.min(count, view.width / 15)
+        first = first_label(book, count)
+    }
+    let text = ""
+    let cells: u64 = 0
+    for i in first..first + count {
+        let iso = book.days[i]
+        let date = std.time.parse_date(iso) catch { std.Malformed { .. } => continue }
+        let label = "${date.day.to_u64()} ${std.time.month_short(date.month)}"
+        if years { label.push(" ${iso[0..4]}") }
+        if iso == book.today { label.push("*") }
+        if i != first {
+            text.push("  ")
+            cells += 2
+        }
+        if i == book.current {
+            text.push("${view.accent}[$label]\x1b[0m")
+            cells += 2
+        } else {
+            text.push("\x1b[2m$label\x1b[0m")
+        }
+        cells += label.len()
+    }
+    let padding = std.text.repeat(" ", view.width.saturating_sub(cells) / 2)
+    "$padding$text"
+}
+
+priv fn hints(width: u64, editable: bool, result: bool) -> str {
+    if result {
+        if width >= 46 { return "/ find   ? help   Esc results   q quit" }
+        return "Esc results   q quit"
+    }
+    if width >= 76 && editable { return "h/l day   j/k scroll   e edit   a templates   d date   ? help   q quit" }
+    if width >= 64 && editable { return "h/l day   j/k scroll   e edit   d date   ? help   q quit" }
+    if width >= 42 && editable { return "h/l day   e edit   ? help   q quit" }
+    if width >= 30 { return "h/l day   ? help   q quit" }
+    "? help  q quit"
+}
+
+priv fn strip_position(view: Layout) -> str {
+    "\x1b[${view.height - 1};${view.left}H\x1b[1K"
+}
+
+priv fn draw_rows(view: Layout, title: str, rows: Vec<str>, top: u64, strip: str, footer: str, hit: Option<Hit> = .None, calendar: bool = false)
+    needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let body = view.height - 4
+    let bottom = std.num.min(rows.len(), top + body)
+    // Clear just the margins, including old text left behind after recentering.
+    let frame = "\x1b[1;${view.left}H\x1b[1K${header(view, title, calendar)}\x1b[0m\x1b[K\x1b[2;1H\x1b[K"
+    for line in 0..body {
+        if top + line < bottom {
+            frame.push("\x1b[${line + 3};${view.left}H\x1b[1K")
+            let row = rows[top + line]
+            if hit is .Some(active) && active.row == top + line {
+                frame.push(highlight(row, active))
+            } else {
+                frame.push(row)
+            }
+            frame.push("\x1b[0m\x1b[K")
+        } else {
+            frame.push("\x1b[${line + 3};1H\x1b[K")
+        }
+    }
+    frame.push("${strip_position(view)}$strip\x1b[K")
+    frame.push("\x1b[${view.height};${view.left}H\x1b[1K\x1b[2m$footer")
+    if rows.len() > body {
+        let progress = "${bottom * 100 / rows.len()}%"
+        if view.width >= footer.len() + progress.len() + 2 {
+            frame.push(std.text.repeat(" ", view.width - footer.len() - progress.len()))
+            frame.push(progress)
+        }
+    }
+    frame.push("\x1b[0m\x1b[K")
+    std.sys.Stdio.write_out(frame)?
+}
+
+priv fn draw_page(view: Layout, book: Notebook, rows: Vec<str>, editable: bool, result: bool)
+    needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let date = book.days[book.current]
+    let top = book.offsets.lookup(date) ?? 0
+    draw_rows(view, date_title(date, view.width), rows, top, date_strip(view, book), hints(view.width, editable, result))?
+}
+
+// Keep the same rows at every width, so resizing help keeps its position.
+priv fn help_row(view: Layout, keys: str, action: str, compact: str) -> str {
+    if view.width < 46 { return compact.clone() }
+    let gap = std.text.repeat(" ", 23 - keys.len())
+    "$keys$gap$action"
+}
+
+priv fn help_lines(view: Layout, book: Notebook) -> Vec<str> {
+    let theme = theme_name(book.theme)
+    [
+        "${view.accent}Saved days\x1b[0m",
+        help_row(view, "h / Left", "Previous saved day", "h Left      earlier"),
+        help_row(view, "l / Right", "Next saved day", "l Right     later"),
+        help_row(view, "H / L", "First / last saved day", "H / L     first/last"),
+        help_row(view, "t / T", "Today (*)", "t / T     today (*)"),
+        help_row(view, "d", "Jump to a date", "d         jump date"),
+        help_row(view, "c", "Open calendar", "c         calendar"),
+        help_row(view, "r", "Refresh saved days", "r         refresh"),
+        "",
+        "${view.accent}Reading\x1b[0m",
+        help_row(view, "Ctrl+P", "Search source lines", "Ctrl+P  search days"),
+        help_row(view, "/  n / N", "Find, next / previous", "/ find   n/N next"),
+        help_row(view, "j / Down", "One row down", "j Down    row down"),
+        help_row(view, "k / Up", "One row up", "k Up      row up"),
+        help_row(view, "PgDn f Space Ctrl+F", "Page down", "PgDn f Space ^F down"),
+        help_row(view, "PgUp b Ctrl+B", "Page up", "PgUp b ^B       up"),
+        help_row(view, "Ctrl+D / Ctrl+U", "Half page down / up", "^D / ^U   half page"),
+        help_row(view, "g / Home", "Top of page", "g Home    top"),
+        help_row(view, "G / End", "Bottom of page", "G End     bottom"),
+        "",
+        "${view.accent}Notebook\x1b[0m",
+        help_row(view, "e  i  Enter", "Edit the visible day", "e i Enter edit day"),
+        help_row(view, "a", "Add templates", "a         templates"),
+        help_row(view, "Ctrl+T", "Theme: $theme", "Ctrl+T  theme: $theme"),
+        help_row(view, "? / F1", "Toggle help", "? / F1    help"),
+        help_row(view, "Esc / Backspace", "Go back", "Esc Bksp  back"),
+        help_row(view, "q / Ctrl+C", "Quit notebook", "q / Ctrl+C  quit"),
+    ]
+}

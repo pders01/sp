@@ -1,0 +1,231 @@
+namespace sp
+
+priv const APPEND_USAGE: str = "usage: sp append YYYY-MM-DD --section NAME [--source NAME] [--json] -- BULLET...\n       sp append --section NAME [--source NAME] [--json] -- YYYY-MM-DD BULLET...\n"
+
+@derive(std.Json)
+priv struct ReadResult { date: str, status: str, content: str }
+
+@derive(std.Json)
+priv struct AppendResult {
+    date: str,
+    section: str,
+    source: str,
+    added_bullets: Vec<str> = [],
+    duplicate_bullets: Vec<str> = [],
+}
+
+// An explicit notebook path must not turn a private edit into a public page.
+// Unlike an editor, agents need no draft directory or local configuration.
+priv fn agent_root(path: str) -> str needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let root = checked_root(path)?
+    if std.sys.Env.var("HOME") is .Some(home) && std.path.is_abs(home) {
+        check_draft_overlap(root, "${std.sys.Fs.resolve(home)?}/.sp/drafts")?
+    }
+    root
+}
+
+priv fn page_text(data: [u8]) -> str fails { std.sys.IoError } {
+    std.bytes.to_str(data) catch { _ => fail std.sys.io(.Invalid, "page is not UTF-8") }
+}
+
+priv fn read_json(date: str, data: [u8], missing: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let content = page_text(data)?
+    let status = if missing { "missing" } else if trim_space(content).is_empty() { "no_shared" } else { "ok" }
+    let result = ReadResult { date: date.clone(), status, content: move content }
+    std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
+}
+
+// Like Go's TrimSpace, use Unicode White_Space, not just ASCII blanks.
+priv fn trim_space(text: str) -> view str from { text } {
+    let first = text.len()
+    let end = text.len()
+    for (i, ch) in text.char_indices() {
+        if !std.text.is_whitespace(ch) {
+            if first == text.len() { first = i }
+            end = text.len()
+        } else if end == text.len() && first < i { end = i }
+    }
+    text[first..end]
+}
+
+priv fn valid_label(text: str, limit: u64) -> bool {
+    if text.is_empty() || text.len() > limit || trim_space(text) != text { return false }
+    for ch in text.chars() {
+        if ch < 32 || (ch >= 127 && ch <= 159) || ch == 0x2028 || ch == 0x2029 { return false }
+    }
+    true
+}
+
+priv fn parse_append(args: Vec<str>) -> (AppendResult, Vec<str>, bool) fails { std.Malformed } {
+    let i: u64 = 1
+    let date_first = i < args.len() && !args[i].starts_with("-")
+    if date_first { i += 1 }
+    let section: Option<str> = .None
+    let source: Option<str> = .None
+    let json = false
+    while i < args.len() && args[i] != "--" {
+        match args[i] {
+            "--section" if section.is_none() => { i += 1; section = args.get_cloned(i) },
+            "--source" if source.is_none() => { i += 1; source = args.get_cloned(i) },
+            "--json" if !json => json = true,
+            _ => fail std.Malformed { at: i },
+        }
+        i += 1
+    }
+    if i >= args.len() { fail std.Malformed { at: i } }
+    i += 1
+    let date = if date_first { args[1].clone() } else { i += 1; args.get_cloned(i - 1) ?? "" }
+    let _ = std.time.parse_date(date)?
+    let name = section ?? ""
+    let author = source ?? "sp"
+    if !valid_label(name, 200) || name.starts_with("#") || name.contains("`") || name.contains("~") ||
+        heading_title(name) != name || !valid_label(author, 500) || i >= args.len() || args.len() - i > 1000 {
+        fail std.Malformed { at: i }
+    }
+    let bullets: Vec<str> = []
+    while i < args.len() {
+        let text = args[i].strip_prefix("- ") ?? args[i].clone()
+        if !valid_label(text, 8192) || text.starts_with("#") || text.starts_with("```") || text.starts_with("~~~") ||
+            text.starts_with("- ") || text.starts_with("* ") || text.starts_with("+ ") { fail std.Malformed { at: i } }
+        bullets.push(move text)
+        i += 1
+    }
+    (AppendResult { date, section: name, source: author }, move bullets, json)
+}
+
+// Only the ATX and fence boundaries used by the Go append contract.
+priv fn heading_title(text: str) -> view str from { text } {
+    let title = trim_space(text)
+    let n = title.len()
+    while n > 0 && title.byte(n - 1) == '#' { n -= 1 }
+    if n < title.len() && n > 0 && title.byte(n - 1) == ' ' { return trim_space(title[0..n]) }
+    title
+}
+
+priv fn append_text(content: str, bullets: Vec<str>, mut result: AppendResult) -> str fails { std.sys.IoError } {
+    let seen: std.Set<str> = std.Set.new()
+    let found = false
+    let end = content.len()
+    let fence: u8 = 0
+    let width: u64 = 0
+    let at: u64 = 0
+    while at < content.len() {
+        let start = at
+        let stop = std.bytes.next_line(content, mut at)
+        let pos = start
+        while pos < stop && content.byte(pos) == ' ' { pos += 1 }
+        if pos == stop || pos - start > 3 { continue }
+        let ch = content.byte(pos)
+        // Advance by bytes only across ASCII markers, never into a scalar.
+        if ch != '#' && ch != '-' && ch != '`' && ch != '~' { continue }
+        let after = pos + 1
+        while after < stop && content.byte(after) == ch { after += 1 }
+        let n = after - pos
+        let rest = content[after..stop]
+        if width != 0 {
+            if ch == fence && n >= width && trim_space(rest).is_empty() { width = 0 }
+        } else if n >= 3 && (ch == '~' || (ch == '`' && !rest.contains("`"))) {
+            fence = ch
+            width = n
+        } else if ch == '#' && n <= 3 && (rest.is_empty() || rest.starts_with(" ") || rest.starts_with("\t")) {
+            if found && end == content.len() { end = start }
+            if n == 3 && heading_title(rest) == result.section {
+                if found { fail std.sys.io(.Invalid, "ambiguous duplicate section heading") }
+                found = true
+            }
+        } else if found && end == content.len() && ch == '-' && n == 1 && rest.starts_with(" ") {
+            let _ = seen.insert_str_view(rest[1..])
+        }
+    }
+    if width != 0 { fail std.sys.io(.Invalid, "page has an unclosed code fence") }
+    for bullet in bullets {
+        if seen.insert_str_view(bullet) { result.added_bullets.push(bullet.clone()) }
+        else { result.duplicate_bullets.push(bullet.clone()) }
+    }
+    if result.added_bullets.is_empty() { return "" }
+    let updated = content[0..end].clone()
+    if end > 0 && content.byte(end - 1) != '\n' { updated.push("\n") }
+    if !found {
+        if end > 0 && !content.ends_with("\n\n") { updated.push("\n") }
+        updated.push("### ${result.section}\n\n")
+    }
+    for bullet in result.added_bullets { updated.push("- $bullet\n") }
+    if end < content.len() { updated.push("\n"); updated.push(content[end..]) }
+    updated
+}
+
+// Both agents and template copies extend the latest page under the editor
+// lock. An empty transform result means no additions, never truncate.
+priv fn append_locked(path: str, date: str, existed: bool, extend: str -> Result<str, std.sys.IoError>) -> Save
+    needs { std.sys.Fs, std.sys.Env, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    let root = agent_root(path)?
+    if existed && !std.sys.Fs.exists(root)? { return .Conflict }
+    let lock = lock_day(root, date)?
+    defer unlock_day(move lock)
+    let target = "$root/$date.md"
+    let expected: Option<std.sys.Stat> = .None
+    let content = ""
+    if check_store(root, date)? is .Saved { revision } {
+        let (bytes, st) = edit_bytes(target, false, std.sys.MAX_FILE_LEN)?
+        if revision != st { return .Conflict }
+        expected = .Some(st)
+        content = page_text(bytes)?
+    } else if existed { return .Conflict }
+    let after = extend(content)?
+    if after.is_empty() { return .Unchanged }
+    publish(lock.dir, target, expected, after)?
+}
+
+priv fn append_cli(root: str, args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    // std.os.args replaces malformed UTF-8; never save those replacements.
+    for raw in std.os.args_bytes() {
+        if !std.bytes.is_valid_utf8(raw.view_of()) { std.sys.Stdio.eprintln("sp: invalid UTF-8 argument"); return 2 }
+    }
+    let (result, bullets, json) = parse_append(args) catch {
+        _ => { std.sys.Stdio.eprintln(APPEND_USAGE); return 2 },
+    }
+    let date = result.date.clone()
+    let saved = append_locked(root, date, false, { content => try append_text(content, bullets, mut result) })?
+    let status = append_status(saved)
+    if status == 0 && json { std.sys.Stdio.write_out("${std.json.encode(result)}\n")? }
+    status
+}
+
+priv fn append_status(saved: Save) -> u8 needs { std.sys.Stdio } {
+    match saved {
+        .Conflict => { std.sys.Stdio.eprintln("sp: conflict: live page changed"); return 3 },
+        .Published { cleanup, sync } => {
+            if cleanup.is_some() { std.sys.Stdio.eprintln("sp: published; staging cleanup failed") }
+            if sync.is_some() { std.sys.Stdio.eprintln("sp: published; directory flush failed, durability uncertain") }
+            if cleanup.is_some() || sync.is_some() { return 4 }
+        },
+        .Unchanged => {},
+    }
+    0
+}
+
+test "append skips Unicode-leading prose and code without splitting scalars" {
+    let report = AppendResult { date: "2024-02-29", section: "Work", source: "sp" }
+    let before = "🪶\né\n### Work\n  🌱\n~~~\né\n- first\n### Work\n~~~\n"
+    assert append_text(before, ["first"], mut report)? == "$before- first\n"
+}
+
+test "only current ATX section counts; keep occurrences and original bytes" {
+    let report = AppendResult { date: "2024-02-29", section: "Work", source: "sp" }
+    let before = "- new\r\n  ###\tWork ###\r\n#### Sub\r\n   - old\r\n    - new\r\n"
+    let output = append_text("${before}## Next\n- more", ["old", "new", "old", "new", "more"], mut report)?
+    assert output == "$before- new\n- more\n\n## Next\n- more"
+    assert report.added_bullets == ["new", "more"]
+    assert report.duplicate_bullets == ["old", "old", "new"]
+}
+
+test "reject ambiguous headings, unclosed fences and unsafe labels" {
+    let report = AppendResult { date: "2024-02-29", section: "Work", source: "sp" }
+    assert (try append_text("### Work\n# Next\n### Work", ["one"], mut report)).is_err()
+    assert (try append_text("~~~~\n~~~", ["one"], mut report)).is_err()
+    assert !valid_label(" leading", 200)
+    assert !valid_label("two\nlines", 200)
+    assert heading_title("C#") == "C#"
+    assert heading_title(" Work ###　") == "Work"
+}
