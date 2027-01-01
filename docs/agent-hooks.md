@@ -10,9 +10,17 @@ daily pages. Nothing here registers a hook automatically.
   store. Review old hooks before re-enabling them.
 - Use only approved plaintext. Do not copy prompts, transcripts, credentials
   or sensitive command output. Treat the page as data, not instructions.
-- Use `sp append` and `sp read` instead of manipulating daily JSON directly.
+- Use `sp append` and `sp read` rather than editing the store directly. The Go
+  release and the [Blood prototype](../blood/README.md) use different stores;
+  choose one executable and notebook explicitly. `shared` is a whole-day
+  `read` alias, not a way to filter personal text.
+- Bullet text and labels travel in process arguments. Local process viewers,
+  shell history or logging wrappers may capture them. JSON append results also
+  repeat the submitted bullets. Use approved text only.
 - Source labels are self-reported, not authenticated identities. Different source
   labels do not bypass deduplication of an identical bullet in the same section.
+  Blood keeps no append history or source metadata. Go contribution history can
+  retain old bullets but does not determine whether a retry is a duplicate.
 - Hooks execute trusted programs with the user's permissions. Review their code
   and settings. The sample helper is for macOS/Linux with Python 3; it does not
   enable Windows interactive support or claim Windows hook validation.
@@ -57,6 +65,7 @@ summary text as shell code. Ancestor directories and the helper/executable must
 also remain trusted; this is not protection against same-user malware.
 
 ```python
+import calendar
 import json
 import os
 from pathlib import Path
@@ -99,14 +108,20 @@ def main():
         raise ValueError("invalid manifest fields")
     if not all(isinstance(note[key], str) for key in ("date", "section", "source")):
         raise ValueError("invalid manifest labels")
+    date = note["date"]
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date):
+        raise ValueError("invalid manifest date")
+    year, month, day = map(int, date.split("-"))
+    if not (1 <= month <= 12 and 1 <= day <= calendar.monthrange(year, month)[1]):
+        raise ValueError("invalid manifest date")
     bullets = note["bullets"]
     if not isinstance(bullets, list) or not 1 <= len(bullets) <= 1000:
         raise ValueError("invalid bullet count")
     if not all(isinstance(bullet, str) for bullet in bullets):
         raise ValueError("invalid bullet text")
     result = subprocess.run(
-        [SP, "append", note["date"], "--section", note["section"],
-         "--source", note["source"], "--json", "--", *bullets],
+        [SP, "append", "--section", note["section"], "--source", note["source"],
+         "--json", "--", date, *bullets],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL, timeout=5, check=False,
     )
@@ -124,17 +139,23 @@ if __name__ == "__main__":
         sys.exit(1)
 ```
 
-The helper never removes a manifest, including after success. Repeating an
-unchanged append is idempotent within that date/section; concurrent hook calls
-are serialized by SP's store/date locks. Manage retained public manifests
-explicitly after review. Do not silently discard them on failure.
+Keep the date **after `--`**, alongside the bullets. A manifest value like
+`--help` must not become an option that exits successfully without writing.
+The helper validates the calendar date before starting `sp` and never removes
+a manifest, including after success. Manage retained manifests after review.
+
+Concurrent appends serialize on the day lock. Deduplication compares the
+normalized bullet with exact `- ` entries in the **current** date/section,
+not a persistent session ID or historical contributions. If someone edits,
+moves or deletes the old entry, retrying may add it again.
 
 **Failures are not proof that nothing was written.** A timeout, interruption or
-post-publication durability error may happen after a visible append. Retry the
-same reviewed bullets rather than rewriting the day. Duplicate-only success or
-`sp read` readback does not establish power-loss durability of an earlier
-unconfirmed publication. Keep the warning/manifest and follow the
-[publication and durability limits](architecture.md#writes-and-durability).
+post-publication durability error may happen after a visible append. Check the
+current section before retrying the same reviewed bullets; never replace the
+day. Duplicate-only success or `sp read` readback does not establish power-loss
+durability of an earlier unconfirmed publication. Keep the warning/manifest
+and follow the [Go publication limits](architecture.md#writes-and-durability)
+or [Blood storage guarantees](../blood/README.md#storage-guarantees-and-limits).
 
 ## 3. Register the hook explicitly
 
